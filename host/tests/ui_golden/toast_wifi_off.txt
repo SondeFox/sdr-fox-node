@@ -1,0 +1,9 @@
+|WI-FI SETUP          |
+|                     |
+|                     |
+|Wi-Fi is off.        |
+|USB: 192.168.7.1     |
+|                     |
+|                     |
+|                     |
+@ inv=- big=- qr=0 on=1 dim=0

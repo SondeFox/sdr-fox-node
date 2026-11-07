@@ -1,0 +1,9 @@
+|WI-FI CHANNEL        |
+|tap:change hold:set  |
+|                     |
+|ch 11                |
+|                     |
+|now 6  (1, 6 or 11)  |
+|1 phone drops, then  |
+|rejoins by itself.   |
+@ inv=- big=3 qr=0 on=1 dim=0

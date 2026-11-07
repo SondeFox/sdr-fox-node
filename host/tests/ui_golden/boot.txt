@@ -1,0 +1,9 @@
+|SDR-FOX node         |
+|Meshnology W12       |
+|                     |
+|starting...          |
+|                     |
+|tap: next            |
+|hold 1 s: open/select|
+|fw 0.1.0             |
+@ inv=- big=- qr=0 on=1 dim=0

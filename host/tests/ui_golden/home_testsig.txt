@@ -1,0 +1,9 @@
+|HOME       WU>    79%|
+|tap:next hold:scr off|
+|TEST SIGNAL          |
+|                     |
+|to 192.168.7.2 (USB) |
+|4.00 Mbit/s  250 kS/s|
+|synthetic IQ, no RF  |
+|radio: RADIO > hold  |
+@ inv=0:11,6:* big=2 qr=0 on=1 dim=0

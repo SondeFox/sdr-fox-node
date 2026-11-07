@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+menu "SDR-FOX node"
+
+    choice FOXNODE_BOARD
+        prompt "Board"
+        default FOXNODE_BOARD_LILYGO_T3
+        help
+            Pin map for the SX127x. DIO2 must be wired to a GPIO: it carries the
+            demodulator output in continuous mode.
+
+        config FOXNODE_BOARD_LILYGO_T3
+            bool "LilyGO T3 / TTGO LoRa32 v2.1 (v1.6.x)"
+        config FOXNODE_BOARD_TBEAM
+            bool "LilyGO T-Beam v1.x (SX1276)"
+        config FOXNODE_BOARD_HELTEC_V2
+            bool "Heltec WiFi LoRa 32 V2"
+        config FOXNODE_BOARD_MESHNOLOGY_W12
+            bool "Meshnology W12 (ESP32-S3 + LR2021)"
+        config FOXNODE_BOARD_CUSTOM
+            bool "Custom pins"
+    endchoice
+
+    if FOXNODE_BOARD_CUSTOM
+        config FOXNODE_PIN_SCK
+            int "SCK"
+            default 5
+        config FOXNODE_PIN_MISO
+            int "MISO"
+            default 19
+        config FOXNODE_PIN_MOSI
+            int "MOSI"
+            default 27
+        config FOXNODE_PIN_CS
+            int "NSS / CS"
+            default 18
+        config FOXNODE_PIN_RST
+            int "RESET"
+            default 23
+        config FOXNODE_PIN_DIO2
+            int "DIO2 (DATA)"
+            default 32
+    endif
+
+    config FOXNODE_USB_NET
+        bool "USB network device (CDC-NCM/ECM) on the USB OTG port"
+        depends on SOC_USB_OTG_SUPPORTED
+        default y
+        help
+            The node appears as a USB Ethernet adapter (192.168.7.1, DHCP, no
+            gateway). Needs TinyUSB "Network mode" NCM or ECM/RNDIS. On the
+            ESP32-S3 it replaces the USB-Serial-JTAG console while it runs; the
+            web UI can switch the port back to serial or reboot into download
+            mode for flashing.
+
+    config FOXNODE_UI
+        bool "On-device UI (button + OLED) on boards that have them"
+        default y
+        help
+            Status pages and settings on the board's own screen, driven by its
+            button (docs/UI.md). board.h says which boards have the hardware.
+
+    config FOXNODE_UI_TEST_API
+        bool "Allow POST /api/ui/press (button presses from the web, for tests)"
+        depends on FOXNODE_UI
+        default y
+        help
+            Lets a client inject button presses. It grants nothing that
+            /api/config does not already allow.
+
+    config FOXNODE_AP_SSID_PREFIX
+        string "Access point SSID prefix"
+        default "SDRFOX-"
+
+    config FOXNODE_AP_PASSWORD
+        string "Default access point password (8+ chars, empty = open)"
+        default "sondefox"
+
+    config FOXNODE_AP_CHANNEL
+        int "Default Wi-Fi channel"
+        range 1 11
+        default 6
+
+    config FOXNODE_HOSTNAME
+        string "mDNS hostname"
+        default "sdrfox"
+
+endmenu

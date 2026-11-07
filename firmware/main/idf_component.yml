@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+dependencies:
+  idf: ">=5.5"
+  # Bounded to the versions built and tested (sdkconfig.defaults.esp32s3 sets
+  # esp_tinyusb Kconfig symbols that only exist in these).
+  espressif/mdns: "~1.15.1"
+  # USB network device (CDC-NCM) on chips with USB OTG.
+  espressif/esp_tinyusb:
+    version: "~2.4.0"  # >= 2.1.1: transmits during resume no longer dropped (iOS DHCP on wake)
+    rules:
+      - if: "target in [esp32s2, esp32s3, esp32p4]"
+  # 0.21.0~1+: NCM descriptor carries the bmNetworkCapabilities workaround for
+  # the iOS/iPadOS/macOS 26 "alt setting 0" bug (TinyUSB #3630).
+  espressif/tinyusb:
+    version: ">=0.21.0~4,<0.22"
+    rules:
+      - if: "target in [esp32s2, esp32s3, esp32p4]"

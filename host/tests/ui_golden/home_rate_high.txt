@@ -1,0 +1,9 @@
+|HOME       WU>    79%|
+|tap:next hold:scr off|
+|STREAMING            |
+|                     |
+|to 192.168.7.2 (USB) |
+|rate 2400k: use 250k |
+|403.0000 MHz SNR 18.4|
+|-61dBFS loss 0 drop 0|
+@ inv=0:11,5:* big=2 qr=0 on=1 dim=0

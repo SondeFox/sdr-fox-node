@@ -1,0 +1,9 @@
+|NEW WI-FI PASSWORD   |
+|tap:move hold:select |
+|new:                 |
+|k7mq x3vd 9tfa       |
+|                     |
+|1 phone will drop    |
+|>Cancel              |
+| Use it, show QR     |
+@ inv=6:* big=3g qr=0 on=1 dim=0

@@ -1,0 +1,9 @@
+|WI-FI      WU>    79%|
+|tap:next hold:Wi-Fi  |
+|My-Fox-Node     ch 11|
+|correct-horse-battery|
+|-staple-41           |
+|WPA2 password        |
+|192.168.4.1  1 joined|
+|rtl_tcp :1234 web :80|
+@ inv=0:11 big=- qr=0 on=1 dim=0

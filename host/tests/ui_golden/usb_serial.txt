@@ -1,0 +1,9 @@
+|USB        WS     79%|
+|tap:next hold:USB    |
+|port: serial console |
+|USB-Serial-JTAG: logs|
+|and esptool. No USB  |
+|network this boot.   |
+|                     |
+|Wi-Fi is the link.   |
+@ inv=0:11 big=- qr=0 on=1 dim=0

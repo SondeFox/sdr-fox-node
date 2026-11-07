@@ -1,0 +1,9 @@
+|NODE                 |
+|tap:move hold:select |
+|>Restart             |
+| Screen off      60 s|
+| Back                |
+|                     |
+|                     |
+|clients drop ~3 s    |
+@ inv=2:* big=- qr=0 on=1 dim=0

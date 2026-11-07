@@ -1,0 +1,9 @@
+|WI-FI      WU>    79%|
+|hold until bar fills |
+|SDRFOX-1A2B      ch 6|
+|sondefox             |
+|                     |
+|default pw: change it|
+|192.168.4.1  1 joined|
+|rtl_tcp :1234 web :80|
+@ inv=0:11,5:* big=3 qr=0 on=1 dim=0

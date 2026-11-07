@@ -1,0 +1,9 @@
+|USB        W!     79%|
+|tap:next hold:USB    |
+|port: network FAILED |
+|see /api/log. Wi-Fi  |
+|is on for this boot. |
+|                     |
+|                     |
+|                     |
+@ inv=0:11,2:* big=- qr=0 on=1 dim=0

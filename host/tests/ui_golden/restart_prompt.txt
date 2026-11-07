@@ -1,0 +1,9 @@
+|RESTART TO APPLY     |
+|tap:move hold:select |
+|Saved: USB port mode |
+|= serial. It runs    |
+|after a restart; now |
+|still network.       |
+|>Later               |
+| Restart now         |
+@ inv=6:* big=- qr=0 on=1 dim=0

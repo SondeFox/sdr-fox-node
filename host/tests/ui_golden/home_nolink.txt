@@ -1,0 +1,9 @@
+|HOME       -u     79%|
+|tap:next hold:scr off|
+|NO LINK              |
+|                     |
+|Wi-Fi is off and no  |
+|USB host is attached.|
+|Plug in USB. To turn |
+|Wi-Fi on: tap hold x2|
+@ inv=- big=2 qr=0 on=1 dim=0

@@ -1,0 +1,9 @@
+|SERIAL FOR FLASHING? |
+|tap:move hold:select |
+|Restart with USB as a|
+|serial port for one  |
+|boot (esptool). USB +|
+|Wi-Fi clients drop.  |
+|>Cancel              |
+| Restart to serial   |
+@ inv=6:* big=- qr=0 on=1 dim=0

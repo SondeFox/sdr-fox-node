@@ -1,0 +1,9 @@
+|RECOVERY             |
+|tap:move hold:select |
+|>Links on            |
+| Exit                |
+|                     |
+|Wi-Fi AP on now, USB |
+|network at restart,  |
+|ch 1-11, pw kept.    |
+@ inv=2:* big=- qr=0 on=1 dim=0

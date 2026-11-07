@@ -1,0 +1,9 @@
+|NODE       WU>    79%|
+|tap:next hold:node   |
+|battery 3.98 V   79% |
+|up 1d 02:13          |
+|Meshnology W12       |
+|fw 0.1.0    reset: sw|
+|heap 212K psram 7.6M |
+|screen off after 60 s|
+@ inv=0:11 big=- qr=0 on=1 dim=0

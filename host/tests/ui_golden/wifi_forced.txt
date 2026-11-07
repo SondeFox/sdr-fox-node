@@ -1,0 +1,9 @@
+|WI-FI      WS     79%|
+|tap:next hold:Wi-Fi  |
+|SDRFOX-1A2B      ch 6|
+|sondefox             |
+|                     |
+|on for this boot only|
+|192.168.4.1  1 joined|
+|(no USB network now) |
+@ inv=0:11,5:* big=3 qr=0 on=1 dim=0

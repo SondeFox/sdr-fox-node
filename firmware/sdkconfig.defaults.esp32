@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Classic ESP32 (T3, T-Beam, Heltec V2): no PSRAM, so lwIP and Wi-Fi share
+# about 57 KB of internal RAM while streaming, and every frame in flight is
+# held twice (an lwIP pbuf and a Wi-Fi TX copy). An 8-segment send window
+# bounds that at about 23 KB and still carries 250 kS/s (4 Mbit/s).
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=16384
+# Cap Wi-Fi's dynamic TX buffers at the IDF default (the shared defaults raise
+# it to 48 for the PSRAM boards).
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=32
+# Receive side: the node mostly receives TCP ACKs. 6 preallocated buffers
+# (1.6 KB each) and the IDF's non-PSRAM reorder window of 6; at most 16 frames
+# waiting for lwIP. Measured on a T-Beam at 250 kS/s: lwIP's thread holds
+# up to 38 KB while streaming (send queue plus Wi-Fi's TX copies), the Wi-Fi
+# task 34-44 KB.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16
+CONFIG_ESP_WIFI_RX_BA_WIN=6

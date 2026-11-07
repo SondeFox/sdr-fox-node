@@ -1,0 +1,9 @@
+|###########JOIN WI-FI|
+|###########or type:  |
+|###########SDRFOX-   |
+|###########1A2B      |
+|###########password  |
+|###########sondefox  |
+|###########ch 6  WPA2|
+|###########hold:setup|
+@ inv=- big=- qr=1 on=1 dim=0

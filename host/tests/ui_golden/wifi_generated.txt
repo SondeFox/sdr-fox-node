@@ -1,0 +1,9 @@
+|WI-FI      WU>    79%|
+|tap:next hold:Wi-Fi  |
+|SDRFOX-1A2B      ch 6|
+|k7mq x3vd 9tfa       |
+|                     |
+|WPA2, type no spaces |
+|192.168.4.1  1 joined|
+|rtl_tcp :1234 web :80|
+@ inv=0:11 big=3g qr=0 on=1 dim=0

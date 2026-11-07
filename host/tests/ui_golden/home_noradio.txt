@@ -1,0 +1,9 @@
+|HOME       WU     79%|
+|tap:next hold:scr off|
+|NO RADIO             |
+|                     |
+|LR2021 did not answer|
+|(see /api/log). Links|
+|still work:          |
+|W 192.168.4.1:1234   |
+@ inv=- big=2 qr=0 on=1 dim=0

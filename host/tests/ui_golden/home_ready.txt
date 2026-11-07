@@ -1,0 +1,9 @@
+|HOME       Wu     79%|
+|tap:next hold:scr off|
+|READY                |
+|                     |
+|W SDRFOX-1A2B    ch 6|
+|  pw sondefox        |
+|  192.168.4.1:1234   |
+|U no host (plug USB) |
+@ inv=- big=2 qr=0 on=1 dim=0

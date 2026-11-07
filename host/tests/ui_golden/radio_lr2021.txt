@@ -1,0 +1,9 @@
+|RADIO      WU>    79%|
+|tap:next hold:radio  |
+|LR2021 raw IQ      ok|
+|ctr 403.0000 MHz     |
+|250k  in 250012 S/s  |
+|-61dBFS  SNR 18.4 dB |
+|FIFO loss 0  err 0   |
+|gain 12 drop 0 cpu41%|
+@ inv=0:11 big=- qr=0 on=1 dim=0

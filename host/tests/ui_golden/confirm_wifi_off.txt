@@ -1,0 +1,9 @@
+|TURN WI-FI OFF?      |
+|tap:move hold:select |
+|1 phone joined; a    |
+|client on Wi-Fi will |
+|drop. USB stays up.  |
+|                     |
+|>Cancel              |
+| Turn Wi-Fi off      |
+@ inv=6:* big=- qr=0 on=1 dim=0

@@ -1,0 +1,9 @@
+|RADIO SETUP          |
+|tap:move hold:select |
+|>Front end     LR2021|
+| Rescan              |
+| Back                |
+|                     |
+|                     |
+|applies at restart   |
+@ inv=2:* big=- qr=0 on=1 dim=0

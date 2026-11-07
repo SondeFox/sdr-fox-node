@@ -1,0 +1,9 @@
+|RESTART?             |
+|tap:move hold:select |
+|Clients drop; back in|
+|about 3 s.           |
+|Applies: USB port =  |
+|serial.              |
+|>Cancel              |
+| Restart now         |
+@ inv=6:* big=- qr=0 on=1 dim=0

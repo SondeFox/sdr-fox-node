@@ -1,0 +1,9 @@
+|SCREEN OFF AFTER     |
+|tap:change hold:set  |
+|                     |
+|5 min                |
+|                     |
+|now: 60 s            |
+|any press wakes it;  |
+|dims after 30 s      |
+@ inv=- big=3 qr=0 on=1 dim=0

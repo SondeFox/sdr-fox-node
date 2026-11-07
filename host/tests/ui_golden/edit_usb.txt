@@ -1,0 +1,9 @@
+|USB PORT MODE        |
+|tap:change hold:set  |
+|                     |
+|SERIAL               |
+|                     |
+|now: network         |
+|logs + esptool, no   |
+|USB network. Restart.|
+@ inv=- big=3 qr=0 on=1 dim=0

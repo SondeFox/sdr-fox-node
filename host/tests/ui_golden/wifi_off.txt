@@ -1,0 +1,9 @@
+|WI-FI      -U>    79%|
+|tap:next hold:Wi-Fi  |
+|Wi-Fi OFF            |
+|                     |
+|USB is the only link.|
+|SDRFOX-1A2B      ch 6|
+|pw sondefox          |
+|turn on: hold, hold  |
+@ inv=- big=2 qr=0 on=1 dim=0

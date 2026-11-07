@@ -1,0 +1,19 @@
+# host
+host/build/
+# firmware
+firmware/.pio/
+firmware/build/
+firmware/managed_components/
+firmware/dependencies.lock
+firmware/sdkconfig
+firmware/sdkconfig.*
+!firmware/sdkconfig.defaults
+!firmware/sdkconfig.defaults.*
+firmware/dist/
+# misc
+.DS_Store
+*.cf32
+*.cu8
+*.cs16
+__pycache__/
+*.pyc

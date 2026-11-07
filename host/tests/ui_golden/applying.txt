@@ -1,0 +1,9 @@
+|WI-FI SETUP          |
+|                     |
+|                     |
+|applying...          |
+|                     |
+|                     |
+|                     |
+|                     |
+@ inv=- big=- qr=0 on=1 dim=0

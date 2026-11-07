@@ -1,0 +1,9 @@
+|FRONT END            |
+|tap:change hold:set  |
+|                     |
+|TEST IQ              |
+|                     |
+|now: LR2021          |
+|synthetic IQ, no RF: |
+|tests link + client  |
+@ inv=- big=3 qr=0 on=1 dim=0

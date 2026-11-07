@@ -1,0 +1,9 @@
+|WI-FI SETUP          |
+|tap:move hold:select |
+|>New password        |
+| Wi-Fi AP          on|
+| Channel            6|
+| Back                |
+|                     |
+|random 12 chars + QR |
+@ inv=2:* big=- qr=0 on=1 dim=0

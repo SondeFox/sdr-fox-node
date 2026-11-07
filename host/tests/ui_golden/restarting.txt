@@ -1,0 +1,9 @@
+|RESTARTING           |
+|                     |
+|back in about 3 s    |
+|                     |
+|W SDRFOX-1A2B        |
+|U 192.168.7.1        |
+|                     |
+|                     |
+@ inv=- big=- qr=0 on=1 dim=0

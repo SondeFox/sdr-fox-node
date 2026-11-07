@@ -1,0 +1,9 @@
+|USB SETUP            |
+|tap:move hold:select |
+|>Port mode    network|
+| Serial for flashing |
+| Back                |
+|                     |
+|                     |
+|applies at restart   |
+@ inv=2:* big=- qr=0 on=1 dim=0

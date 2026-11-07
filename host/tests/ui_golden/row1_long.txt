@@ -1,0 +1,2 @@
+|let go: Wi-Fi setup  |
+@ inv=1:*

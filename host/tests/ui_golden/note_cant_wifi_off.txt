@@ -1,0 +1,9 @@
+|CAN'T TURN WI-FI OFF |
+|press: OK            |
+|It would leave no    |
+|network link: the USB|
+|port is set to serial|
+|console. Set USB port|
+|mode to network      |
+|first.               |
+@ inv=- big=- qr=0 on=1 dim=0

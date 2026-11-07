@@ -1,0 +1,9 @@
+|RESTARTING TO SERIAL |
+|                     |
+|USB is a serial port |
+|for this boot. Flash:|
+|esptool --chip       |
+|esp32s3 write-flash  |
+|Next boot: network   |
+|device again.        |
+@ inv=- big=- qr=0 on=1 dim=0
