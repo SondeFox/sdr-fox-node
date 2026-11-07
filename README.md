@@ -42,14 +42,17 @@ LR2021 board. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quick start
 
-1. Build a single flashable image for your board (needs PlatformIO and
-   esptool; see Building below):
+1. Get a flashable image for your board: download it from the
+   [latest release](https://github.com/SondeFox/sdr-fox-node/releases/latest)
+   (T-Beam, T3, W12 and X1 images, with checksums and
+   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)), or build one (needs
+   PlatformIO and esptool; see Building below):
 
    ```bash
    tools/make_dist.sh lilygo-t3    # or tbeam, heltec-v2, meshnology-w12
    ```
 
-   It writes `firmware/dist/sdr-fox-node-<env>-merged.bin`. Flash it at 0x0
+   That writes `firmware/dist/sdr-fox-node-<env>-merged.bin`. Flash it at 0x0
    (LilyGO T3 v1.6.x / TTGO LoRa32 v2.1 shown):
 
    ```bash
