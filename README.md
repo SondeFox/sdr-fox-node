@@ -71,10 +71,17 @@ LR2021 board. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
    esptool --chip esp32s3 write-flash 0x0 firmware/dist/sdr-fox-node-meshnology-w12-merged.bin
    ```
 
+   Meshnology W16 (LR2021 module on the W11 ESP32-S3 mini module; no screen,
+   USB or Wi-Fi only):
+
+   ```bash
+   esptool --chip esp32s3 write-flash 0x0 firmware/dist/sdr-fox-node-meshnology-w16-merged.bin
+   ```
+
    Or build and flash in one step with `pio run -e <env> -t upload`.
    Supported boards: `lilygo-t3`, `tbeam`, `heltec-v2` (SX127x; the board must
    route **DIO2** to a GPIO; heltec-v2 has not been built or run here),
-   `meshnology-w12` (LR2021), or custom SX127x pins via menuconfig. The radio is identified at boot: SX1276/77/78/79, or SX1272/73
+   `meshnology-w12` and `meshnology-w16` (LR2021), or custom SX127x pins via menuconfig. The radio is identified at boot: SX1276/77/78/79, or SX1272/73
    (860–1020 MHz only, so no 400 MHz sondes; the node warns when a client tunes
    outside the chip's range). The T-Beam and T3 builds have the on-device UI
    (OLED; T-Beam middle button, T3 BOOT). On the T-Beam the firmware switches
@@ -185,6 +192,7 @@ Plain ESP-IDF 5.5 also works:
 ```bash
 cd firmware && idf.py set-target esp32 && idf.py -DFOXNODE_BOARD=LILYGO_T3 build
 cd firmware && idf.py set-target esp32s3 && idf.py -DFOXNODE_BOARD=MESHNOLOGY_W12 build
+cd firmware && idf.py set-target esp32s3 && idf.py -DFOXNODE_BOARD=MESHNOLOGY_W16 build
 ```
 
 Firmware for the Seeed MeshTracker X1 (nRF52840, bare metal; needs

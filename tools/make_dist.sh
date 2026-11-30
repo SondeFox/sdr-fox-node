@@ -4,7 +4,7 @@
 # Build one ESP32 environment and write firmware/dist/sdr-fox-node-<env>-merged.bin,
 # a single image to flash at 0x0.
 #
-#   tools/make_dist.sh <env>            # lilygo-t3 | tbeam | heltec-v2 | meshnology-w12
+#   tools/make_dist.sh <env>            # lilygo-t3 | tbeam | heltec-v2 | meshnology-w12 | meshnology-w16
 #   tools/make_dist.sh --no-build <env> # merge an existing firmware/.pio/build/<env>
 #
 # Needs PlatformIO (pio) for the build and esptool (pip install esptool) for the
@@ -21,7 +21,7 @@ env=${1:?usage: tools/make_dist.sh [--no-build] <env>}
 
 case "$env" in
 lilygo-t3 | tbeam | heltec-v2) chip=esp32 boot=0x1000 freq=40m size=4MB ;;
-meshnology-w12) chip=esp32s3 boot=0x0 freq=80m size=16MB ;;
+meshnology-w12 | meshnology-w16) chip=esp32s3 boot=0x0 freq=80m size=16MB ;;
 *)
     echo "unknown env: $env" >&2
     exit 2

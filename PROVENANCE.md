@@ -64,6 +64,10 @@ byte layouts, pin numbers, measured limits) were re-implemented.
 - Meshnology W12 wiring: SoapyLR20xx `firmware/sdkconfig.defaults.w12` and the
   Meshtastic `meshnology-w12` variant (pins, GC1109 supply on GPIO4, RF-switch
   DIO truth table). Hardware facts only.
+- Meshnology W16 wiring: the vendor's W16 Arduino demos (SPI, NRESET, BUSY,
+  DIO7 IRQ pins, 1.8 V TCXO), schematic W16-LR2021-MOD-V0.1 (TCXO on VTCXO, no
+  RF switch or front end), and DIO-to-GPIO and TCXO measurements on a W16.
+  Hardware facts only.
 
 ## USB network device (`firmware/main/net_usb.c`)
 

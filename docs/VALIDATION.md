@@ -10,7 +10,7 @@ What has been checked, how, and what has not.
 | Resynthesis keeps sondes decodable | real RS41 + DFM recordings → SX127x model → resynth → SondeFox `libsonde` | pass (table below) |
 | AFC pulls in crystal error | same, with injected LO error | pass to ±6 kHz (DFM) |
 | rtl_tcp server + real-time pacing | `foxsim serve` + `tools/rtltcp_probe.py` over TCP, decoded by `sonde_replay` | 30 CRC-valid DFM records from 8 s, 4.00 Mbit/s, no stalls |
-| Firmware compiles and links | ESP-IDF 5.5.5 (pioarduino 55.03.311): esp32 (T3, T-Beam), esp32s3 (W12), linked with ninja in the PlatformIO-generated build tree (`pio run`'s own link step failed on the development machine); Heltec V2 not built | no warnings |
+| Firmware compiles and links | ESP-IDF 5.5.5 (pioarduino 55.03.311): esp32 (T3, T-Beam), esp32s3 (W12, W16), linked with ninja in the PlatformIO-generated build tree (`pio run`'s own link step failed on the development machine); Heltec V2 not built | no warnings |
 | LR20xx command layer + raw session | `host/tests/test_lr20xx.c`: mock chip that enforces the documented rules | 6/6 pass (TCXO session added, with the start time in the 32 MHz units measured on the X1; the drain split into plan/done gives identical frame and flag counts) |
 | **LR2021 raw IQ on hardware** | Meshnology W12, ROM 1.24 (section below) | **60 s continuous, 0 losses** |
 | **SX127x firmware on hardware** | LilyGO T-Beam v1.2 (AXP2101, 433 MHz SX1276-family, RegVersion 0x12), section below | **runs**: rtl_tcp over its Wi-Fi at 250 kS/s, 0.7% blocks dropped over 3 min, no stalls |
@@ -27,6 +27,7 @@ What has been checked, how, and what has not.
 | Review of the T-Beam charger code | 2 lenses (registers against the datasheet; failure modes), after a 3-source register cross-check | 5 findings, all fixed: charging never re-enabled after a failed check (high); battery/TS writes gating the radio rail; an unchecked disable write; AXP192 readback missing the enable bit; no retry of the chip-ID read |
 | Adversarial review of the USB code | 2 lenses (netif, handover/log), each finding re-checked | 8 findings, 5 upheld (all low), all fixed; re-tested on the W12 |
 | **USB network device (W12, macOS host)** | CDC-NCM, rtl_tcp probe over the cable | **4.0 Mbit/s, 249.9 kS/s avg over 30 s, 0 drops** |
+| **LR2021 raw IQ on the Meshnology W16 (USB, macOS host)** | TCXO session at 1.8 V, CDC-NCM, `tools/rtltcp_probe.py` 30 s at 906.875 MHz (section below) | **4.0 Mbit/s, 249.65 kS/s avg, 0 stalls, 0 LR2021 losses**; Meshtastic LongFast packets from a nearby X1 up to 17.8 dB over the floor |
 | USB link from an iPhone/iPad | — | **not yet tested** |
 | Reflash with no buttons | `POST /api/usb-serial`, then esptool | **works**: port in ~3 s, back on NCM ~2 s after flashing (19 s in all) |
 | USB suspend, unplug on battery, host stops reading | — | **not yet tested**; TX fails fast by design (see ARCHITECTURE) |
@@ -279,6 +280,40 @@ board's sub-GHz path (GC1109 PA/LNA plus SAW) is the US 915 variant, and
 the quiet −74 dBFS at 403 MHz is consistent with that. The raw route itself
 works at 403 MHz, but radiosonde reception needs a 433 MHz board variant or
 another LR2021 board with a 400–470 MHz front end.
+
+## Meshnology W16 (2026-11-29, on hardware, macOS host)
+
+The W16 is an LR2021 module (schematic W16-LR2021-MOD-V0.1) on Meshnology's W11
+ESP32-S3R8 mini module. Unlike the W12 it has a TCXO and no front end, so it
+exercises the ESP32 TCXO session and the no-RF-switch path.
+
+- **Pins.** SPI, NRESET, BUSY and the DIO7 IRQ are from the vendor's Arduino
+  demos. Driving each LR2021 DIO as a GPIO output (RadioLib test firmware)
+  showed DIO7 -> GPIO42, DIO8 -> GPIO40, DIO9 -> GPIO41, and nothing for DIO5,
+  6, 10 and 11.
+- **Reference.** With VTCXO off, RadioLib's `begin()` failed (-707) and
+  `GetErrors` reported HF_XOSC_START_ERR; at 1.6, 1.8 and 3.0 V it started
+  clean. The node uses 1.8 V, as the vendor demos do. The ROM is 1.24 (0x0118).
+- **Stability.** With the W16 sending CW at 915.000 MHz and this repo's X1
+  build as the receiver (FFT of 1 s of IQ per point), the W16 sat at -176 Hz
+  (-0.19 ppm) relative to the X1, within +/-2 Hz over 8 s. 85 s of CW at
+  +22 dBm (LR2021 die 31 -> ~37 C) moved it by +394 Hz (+0.43 ppm), easing
+  back once the power dropped. Retuning the X1 into that +22 dBm carrier at a
+  few centimetres failed front-end calibration (opcode 0x0123, chip error
+  0x4000, SRC saturation); tuning first and keying the carrier after avoids it.
+- **Session.** `/api/status` after boot: `frontend_ok`, 2 sessions, 0 losses,
+  0 errors, peak FIFO 676 B, CDC-NCM mounted at 192.168.7.1.
+- **Stream.** `tools/rtltcp_probe.py --host 192.168.7.1 --freq 906875000
+  --seconds 30`: 14,979,296 bytes, 3.98-4.02 Mbit/s each second, 249,651 S/s
+  average, stalls=0, rail fraction 0.15%.
+- **Real RF.** An X1 running Meshtastic (US LongFast) sent three packets
+  during the capture; each shows as a 0.6 s burst 16.3-17.8 dB over the
+  floor, occupying about +/-107 kHz.
+- **Build.** Same as the W12: `pio run` compiles, its SCons link step fails
+  here (`SCons.Tool.FortranCommon`), and ninja in the generated build tree
+  links; `tools/make_dist.sh --no-build meshnology-w16` then converts and
+  merges with the system esptool.
+- **Not tested:** Wi-Fi soft-AP streaming, the battery, 2.4 GHz, and a sonde.
 
 ## Seeed MeshTracker X1 (2026-11-07, on hardware, macOS host)
 

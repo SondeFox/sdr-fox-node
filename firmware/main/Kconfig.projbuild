@@ -16,6 +16,8 @@ menu "SDR-FOX node"
             bool "Heltec WiFi LoRa 32 V2"
         config FOXNODE_BOARD_MESHNOLOGY_W12
             bool "Meshnology W12 (ESP32-S3 + LR2021)"
+        config FOXNODE_BOARD_MESHNOLOGY_W16
+            bool "Meshnology W16 (LR2021 module on the W11 ESP32-S3)"
         config FOXNODE_BOARD_CUSTOM
             bool "Custom pins"
     endchoice

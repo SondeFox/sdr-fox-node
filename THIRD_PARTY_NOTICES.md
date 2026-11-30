@@ -10,6 +10,7 @@ and the tools) is licensed MIT OR Apache-2.0, as stated in the repository's
 | `sdr-fox-node-lilygo-t3-merged.bin` (T3) | LilyGO T3 (ESP32) | ESP-IDF 2nd-stage bootloader at 0x1000, partition table at 0x8000, application at 0x10000 |
 | `sdr-fox-node-tbeam-merged.bin` (TB) | LilyGO T-Beam (ESP32) | same layout as T3 |
 | `sdr-fox-node-meshnology-w12-merged.bin` (W12) | Meshnology W12 (ESP32-S3) | bootloader at 0x0, partition table at 0x8000, application at 0x10000 |
+| `sdr-fox-node-meshnology-w16-merged.bin` (W16) | Meshnology W16 (ESP32-S3) | same layout as W12 |
 | `sdr-fox-node-x1.hex`, `.uf2`, `.zip` (X1) | Seeed SenseCAP MeshTracker X1 (nRF52840) | one application image, 0x27000 to 0x43400 (115,712 bytes); the `.uf2` and the adafruit-nrfutil `.zip` hold the same bytes. No SoftDevice, MBR or bootloader is included. |
 
 Toolchains: the ESP32 images are built with ESP-IDF 5.5.5 and
