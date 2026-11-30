@@ -144,8 +144,21 @@ static volatile uint64_t s_reader_busy_us; // time spent draining, for CPU accou
 static int s_last_err;
 static bool s_running;
 
+// Boards without a DIO-driven RF switch (W16) leave the lists undefined.
+#ifdef LR_RXSWITCH_DIO_HIGH
 static const uint8_t s_dio_high[] = LR_RXSWITCH_DIO_HIGH;
+#define N_DIO_HIGH sizeof(s_dio_high)
+#else
+static const uint8_t *const s_dio_high = NULL;
+#define N_DIO_HIGH 0
+#endif
+#ifdef LR_RXSWITCH_DIO_LOW
 static const uint8_t s_dio_low[] = LR_RXSWITCH_DIO_LOW;
+#define N_DIO_LOW sizeof(s_dio_low)
+#else
+static const uint8_t *const s_dio_low = NULL;
+#define N_DIO_LOW 0
+#endif
 
 // SondeFox/rtl_tcp gain in tenths of a dB -> chip step (R2.25 table).
 static const int s_ladder[13] = {-80, -20, 40, 90, 140, 183, 225, 280, 325, 380, 433, 475, 535};
@@ -182,9 +195,13 @@ static int start_session(uint32_t freq)
         .bw_code = LR20XX_LORA_BW_62K5,
         .gain_step = s_gain_step,
         .dio_high = s_dio_high,
-        .n_dio_high = sizeof(s_dio_high),
+        .n_dio_high = N_DIO_HIGH,
         .dio_low = s_dio_low,
-        .n_dio_low = sizeof(s_dio_low),
+        .n_dio_low = N_DIO_LOW,
+#if LR_HAS_TCXO
+        .tcxo_start_us = LR_TCXO_START_US,
+        .tcxo_tune = LR_TCXO_TUNE,
+#endif
     };
     int err = lr20xx_raw_start(&s_dev, &cfg, &s_rd);
     s_sess_t0 = esp_timer_get_time(); // before any logging: the FIFO is already filling
@@ -459,13 +476,17 @@ static void reader_task(void *arg)
 
 static esp_err_t fe_init(void)
 {
-    // Board power: the GC1109 LNA/PA needs its LDO; the 2.4 GHz FE stays off.
+    // Board power (W12): the GC1109 LNA/PA needs its LDO; the 2.4 GHz FE stays off.
+#ifdef LR_PIN_FE_POWER
     gpio_reset_pin(LR_PIN_FE_POWER);
     gpio_set_direction(LR_PIN_FE_POWER, GPIO_MODE_OUTPUT);
     gpio_set_level(LR_PIN_FE_POWER, 1);
+#endif
+#ifdef LR_PIN_FE24_POWER
     gpio_reset_pin(LR_PIN_FE24_POWER);
     gpio_set_direction(LR_PIN_FE24_POWER, GPIO_MODE_OUTPUT);
     gpio_set_level(LR_PIN_FE24_POWER, 0);
+#endif
 
     gpio_reset_pin(LR_PIN_NRESET);
     gpio_set_direction(LR_PIN_NRESET, GPIO_MODE_OUTPUT);

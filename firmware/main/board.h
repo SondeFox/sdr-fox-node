@@ -7,13 +7,15 @@
 
 #if !defined(FOXNODE_BOARD_LILYGO_T3) && !defined(FOXNODE_BOARD_TBEAM) && \
     !defined(FOXNODE_BOARD_HELTEC_V2) && !defined(FOXNODE_BOARD_MESHNOLOGY_W12) && \
-    !defined(FOXNODE_BOARD_CUSTOM)
+    !defined(FOXNODE_BOARD_MESHNOLOGY_W16) && !defined(FOXNODE_BOARD_CUSTOM)
 #if defined(CONFIG_FOXNODE_BOARD_HELTEC_V2)
 #define FOXNODE_BOARD_HELTEC_V2
 #elif defined(CONFIG_FOXNODE_BOARD_TBEAM)
 #define FOXNODE_BOARD_TBEAM
 #elif defined(CONFIG_FOXNODE_BOARD_MESHNOLOGY_W12)
 #define FOXNODE_BOARD_MESHNOLOGY_W12
+#elif defined(CONFIG_FOXNODE_BOARD_MESHNOLOGY_W16)
+#define FOXNODE_BOARD_MESHNOLOGY_W16
 #elif defined(CONFIG_FOXNODE_BOARD_CUSTOM)
 #define FOXNODE_BOARD_CUSTOM
 #else
@@ -132,6 +134,30 @@
 #define BAT_ADC_CHANNEL 0
 #define BAT_EN_PIN 2
 #define BAT_MULT_X1000 4900
+
+#elif defined(FOXNODE_BOARD_MESHNOLOGY_W16)
+// Meshnology W16: LR2021 module (schematic W16-LR2021-MOD-V0.1) on the W11
+// ESP32-S3R8 mini module (16 MB flash, 8 MB PSRAM), over the DF40 board-to-
+// board connector. Pins from the vendor's Arduino demos, confirmed on hardware
+// by driving each LR2021 DIO as a GPIO: DIO7 -> GPIO42, DIO8 -> GPIO40, DIO9 ->
+// GPIO41; DIO5/6/10/11 are not bonded out. No RF switch, PA or LNA: each band
+// is matched straight to its own IPEX connector. The 32 MHz reference is a
+// TCXO powered from the chip's VTCXO pin (the vendor demos use 1.8 V); with it
+// unpowered the chip reports HF_XOSC_START_ERR. No screen. BOOT is GPIO0.
+#define BOARD_NAME "Meshnology W16"
+#undef BOARD_HAS_LR20XX
+#define BOARD_HAS_LR20XX 1
+#define LR_PIN_SCK 12
+#define LR_PIN_MOSI 10
+#define LR_PIN_MISO 11
+#define LR_PIN_NSS 47
+#define LR_PIN_NRESET 39
+#define LR_PIN_BUSY 21
+#define LR_PIN_IRQ 42        // LR2021 DIO7
+#define LR_IRQ_DIO 7
+#define LR_HAS_TCXO 1
+#define LR_TCXO_TUNE 0x02    // LR20XX_TCXO_1V8
+#define LR_TCXO_START_US 1000
 
 #else
 // UI pins for later (not enabled): Heltec V2 OLED SDA 4 / SCL 15, RST 16
