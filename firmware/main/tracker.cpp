@@ -379,15 +379,26 @@ void on_event(const sonde_event *e, void *user)
         }
     }
     // The sonde's slot, else a free one, else the one not heard for longest.
-    Sonde *slot = nullptr, *spare = nullptr;
+    // A DFM is decoded for a while before its serial has been assembled:
+    // such frames carry an empty serial, so their row is found by type and
+    // frequency instead, and the same row takes the serial when it arrives.
+    const uint32_t hz = (uint32_t)llround(t->frequency_hz);
+    Sonde *slot = nullptr, *unnamed = nullptr, *spare = nullptr;
     for (Sonde &s : s_sondes) {
-        if (s.used && !strcmp(s.serial, serial)) {
+        if (s.used && serial[0] && !strcmp(s.serial, serial)) {
             slot = &s;
             break;
+        }
+        if (s.used && !s.serial[0] && s.type == t->type && llabs((int64_t)s.hz - (int64_t)hz) < 2000) {
+            unnamed = &s;
         }
         if (!spare || (spare->used && (!s.used || s.seen_us < spare->seen_us))) {
             spare = &s;
         }
+    }
+    if (!slot && unnamed) {
+        slot = unnamed;
+        memcpy(slot->serial, serial, sizeof(serial)); // still empty, or its name at last
     }
     const bool fresh = !slot;
     if (!slot) {
@@ -405,7 +416,7 @@ void on_event(const sonde_event *e, void *user)
             }
         }
     }
-    slot->hz = (uint32_t)llround(t->frequency_hz);
+    slot->hz = hz;
     slot->frame = t->frame_counter;
     ++slot->frames;
     slot->seen_us = now;
@@ -570,14 +581,14 @@ void replay_step(int16_t *buf)
                  r.cpu_us ? (double)r.samples / r.rate / (r.cpu_us / 1e6) : 0.0);
         return;
     }
+    int64_t wait = 0;
     if (r.realtime) {
-        const int64_t due = r.t0 + (int64_t)((double)r.samples / r.rate * 1e6);
-        const int64_t wait = due - esp_timer_get_time();
-        if (wait > 1000) {
-            vTaskDelay(pdMS_TO_TICKS(wait / 1000));
-        }
+        wait = r.t0 + (int64_t)((double)r.samples / r.rate * 1e6) - esp_timer_get_time();
+    }
+    if (wait > 1000) {
+        vTaskDelay(pdMS_TO_TICKS(wait / 1000));
     } else if ((r.samples / kPushPairs) % 16 == 0) {
-        vTaskDelay(1); // let the idle task run (watchdog), 1 ms in ~130
+        vTaskDelay(1); // flat out, or paced and behind: let the tasks below run (idle watchdog)
     }
 }
 
@@ -601,6 +612,9 @@ void decode_task(void *arg)
                 const uint8_t core = s_cfg.core;
                 rebuild_groups();
                 g = nullptr;
+                // A replay under way held a group that is gone: it starts
+                // over with the new configuration (on whichever task runs it).
+                s_rp.started = false;
                 if (core != xPortGetCoreID()) {
                     // Hand over to a task on the other core; it owns the
                     // (now empty) groups from here.
@@ -615,6 +629,7 @@ void decode_task(void *arg)
                 s_clear_req = false;
                 memset(s_sondes, 0, sizeof(s_sondes));
                 s_st = Stats();
+                s_rp.started = false; // its frame count started from the old counters
                 for (Group &gr : s_groups) {
                     gr.frames = 0;
                 }
@@ -694,6 +709,13 @@ void decode_task(void *arg)
         s_st.push_cycles += dc;
         if (us > s_st.push_us_max) {
             s_st.push_us_max = us;
+        }
+        // Keeping up, this loop sleeps whenever the ring runs low. Overloaded
+        // (more chains than the core carries) it never would, and the tasks
+        // below it on this core (display and button, the idle task and its
+        // watchdog) would never run: give them a tick now and then.
+        if (s_st.pushes % 16 == 0) {
+            vTaskDelay(1);
         }
     }
 }

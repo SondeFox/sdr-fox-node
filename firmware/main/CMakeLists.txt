@@ -22,7 +22,10 @@ endif()
 # visible, so libsonde is linked here rather than through REQUIRES; its
 # component name is its directory's name.
 if(FOXNODE_LIBSONDE_DIR)
-    get_filename_component(libsonde_name "${FOXNODE_LIBSONDE_DIR}" NAME)
+    # ... of the normalised path, as ESP-IDF takes it (a trailing slash would
+    # otherwise give an empty name).
+    get_filename_component(libsonde_abs "${FOXNODE_LIBSONDE_DIR}" ABSOLUTE)
+    get_filename_component(libsonde_name "${libsonde_abs}" NAME)
     idf_component_get_property(libsonde_lib ${libsonde_name} COMPONENT_LIB)
     target_sources(${COMPONENT_LIB} PRIVATE "tracker.cpp")
     target_link_libraries(${COMPONENT_LIB} PRIVATE ${libsonde_lib})

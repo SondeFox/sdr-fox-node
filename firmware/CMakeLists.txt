@@ -13,13 +13,16 @@ set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../foxcore")
 #   3. a SondeFox checkout beside this repository (../SondeFox)
 # Without one the firmware is the plain rtl_tcp source. To leave the decoder
 # out although a checkout is there: -DFOXNODE_LIBSONDE_DIR= (empty).
+# Only the -D form is remembered in the build directory; 2 and 3 are looked
+# up at every configure (plain variables, not cache entries), so a build
+# directory does not keep a decoder its environment no longer names.
 if(NOT DEFINED FOXNODE_LIBSONDE_DIR)
     get_filename_component(foxnode_sibling_libsonde
                            "${CMAKE_CURRENT_LIST_DIR}/../../SondeFox/native/libsonde" ABSOLUTE)
     if(DEFINED ENV{FOXNODE_LIBSONDE_DIR})
-        set(FOXNODE_LIBSONDE_DIR "$ENV{FOXNODE_LIBSONDE_DIR}" CACHE PATH "SondeFox native/libsonde (tracker mode)")
+        set(FOXNODE_LIBSONDE_DIR "$ENV{FOXNODE_LIBSONDE_DIR}")
     elseif(EXISTS "${foxnode_sibling_libsonde}/include/sonde.h")
-        set(FOXNODE_LIBSONDE_DIR "${foxnode_sibling_libsonde}" CACHE PATH "SondeFox native/libsonde (tracker mode)")
+        set(FOXNODE_LIBSONDE_DIR "${foxnode_sibling_libsonde}")
     endif()
 endif()
 if(FOXNODE_LIBSONDE_DIR)

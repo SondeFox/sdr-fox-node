@@ -800,15 +800,19 @@ static esp_err_t h_tracker_replay(httpd_req_t *req)
         return send_json(req, "507 Insufficient Storage", "{\"ok\":false,\"note\":\"no PSRAM for the recording\"}");
     }
     size_t got = 0;
+    int idle = 0; // receive timeouts in a row (5 s each)
     while (got < len) {
         int r = httpd_req_recv(req, (char *)data + got, len - got);
-        if (r == HTTPD_SOCK_ERR_TIMEOUT) {
+        if (r == HTTPD_SOCK_ERR_TIMEOUT && ++idle < 6) {
             continue;
         }
         if (r <= 0) {
+            // Error, or a sender silent for 30 s: this is the server's only
+            // task, so it must not wait on a peer that has gone.
             heap_caps_free(data);
             return ESP_FAIL;
         }
+        idle = 0;
         got += (size_t)r;
     }
     esp_err_t err = tracker_replay(data, len & ~(size_t)3, fmt, rate, lo, loops, pace);

@@ -502,12 +502,6 @@ static void handle_msgs(void)
                 // Idle at the native rate: a client that asked for 2.4 MS/s
                 // must not leave core 1 saturated after it has gone.
                 set_rate(DEFAULT_RATE);
-                if (tracker_wanted_centre() && !E.agc) {
-                    // The client's manual gain was its own: back to the
-                    // node's configured step for decoding.
-                    E.agc = true;
-                    s_fe->set_gain(true, E.gain);
-                }
             }
             break;
         case MSG_SETTINGS:
@@ -601,6 +595,17 @@ static void tracker_tick(void)
     }
     E.trk_centre = want;
     if (want) {
+        // The tracker takes the radio (first time, after a client, or when
+        // it is switched on later): a client's manual gain and its ppm
+        // correction were that client's own. Back to the node's settings.
+        if (!E.agc) {
+            E.agc = true;
+            s_fe->set_gain(true, E.gain);
+        }
+        if (E.client_ppm) {
+            E.client_ppm = 0;
+            fox_afc_reset(&E.afc);
+        }
         E.center = want;
         relisten();
     }
