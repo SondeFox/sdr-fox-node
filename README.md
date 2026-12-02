@@ -37,8 +37,10 @@ undocumented ROM 1.24 raw route: 250 kS/s CS16 over SPI, converted to cu8
 with automatic digital gain. This runs on a **Meshnology W12** (ESP32-S3),
 streaming over its own Wi-Fi to an rtl_tcp client at ~4 Mbit/s with no lost
 samples. The usable span is about ±25 kHz around the tuned frequency. The
-W12 tested is the 915 MHz build (SAW filter), so for sondes use a 433 MHz
-LR2021 board. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+W12 tested is the 915 MHz build (SAW filter). The **Meshnology W16** module
+has no filter, but Meshnology specifies its sub-GHz port for 868/915 MHz,
+and its sensitivity around 400 MHz has not been measured. So for sondes use
+a 433 MHz LR2021 board. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quick start
 
@@ -46,10 +48,11 @@ LR2021 board. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
    [latest release](https://github.com/SondeFox/sdr-fox-node/releases/latest)
    (T-Beam, T3, W12 and X1 images, with checksums and
    [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)), or build one (needs
-   PlatformIO and esptool; see Building below):
+   PlatformIO and esptool; see Building below). Release v0.1.0 has no W16
+   image, so build that one:
 
    ```bash
-   tools/make_dist.sh lilygo-t3    # or tbeam, heltec-v2, meshnology-w12
+   tools/make_dist.sh lilygo-t3    # or tbeam, heltec-v2, meshnology-w12, meshnology-w16
    ```
 
    That writes `firmware/dist/sdr-fox-node-<env>-merged.bin`. Flash it at 0x0
@@ -72,7 +75,8 @@ LR2021 board. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
    ```
 
    Meshnology W16 (LR2021 module on the W11 ESP32-S3 mini module; no screen,
-   USB or Wi-Fi only):
+   USB or Wi-Fi only; sub-GHz port specified for 868/915 MHz). Not in
+   v0.1.0: build it first with `tools/make_dist.sh meshnology-w16`:
 
    ```bash
    esptool --chip esp32s3 write-flash 0x0 firmware/dist/sdr-fox-node-meshnology-w16-merged.bin
@@ -93,17 +97,23 @@ LR2021 board. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 3. In SondeFox: Radio → rtl_tcp server `192.168.4.1` port `1234` (or pick
    "SDR-FOX node" from the Bonjour list). Set the sample rate to **250 kHz**
-   and tune to the sonde frequency (on the LR2021, within about 20 kHz).
+   and tune to the sonde frequency (on the LR2021, within about 15 kHz).
 
    **Other rtl_tcp clients (SDR++, GQRX, SDR#):** pick **250 kHz** as the
    sample rate too. They default to about 2.4 MS/s, ten times what the
    LR2021 delivers and several times what USB or Wi-Fi carry: the node then
    loses most of the stream and every frequency looks like the same noise.
    The node's screen and web page say `rate 2400k: use 250k` when that
-   happens. Only about ±30 kHz around the tuned frequency carries signal.
+   happens. Only about −35 to +15 kHz around the tuned frequency carries
+   signal: the LR2021 listens 10 kHz below it, so that a sonde at the centre
+   is not on top of the receiver's own image of its 3rd harmonic.
    The Meshnology W12 tested here is the 915 MHz build (902–928 MHz SAW):
    around 400 MHz it shows little more than noise and the radio's own
-   32 MHz crystal harmonics (416 MHz, for example).
+   32 MHz crystal harmonics (416 MHz, for example). The W16 has no SAW but
+   is specified for 868/915 MHz; its 400 MHz sensitivity is unmeasured, but
+   an RS41 next to it decodes. On the W16, also expect narrow line clusters
+   at multiples of 16 MHz (the LR2021's SPI clock), such as 400.02, 416.02
+   and 928.05 MHz.
 
 4. Open `http://192.168.4.1/` for the node's status page: RSSI, SNR, AFC,
    throughput, listen mode (follow / fixed / scan) and sonde profile.

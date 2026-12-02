@@ -63,6 +63,11 @@ typedef struct frontend {
     // FE_KIND_IQ: copy up to `max_pairs` int16 I/Q pairs that are ready;
     // `rate_hz` receives the measured input rate.
     size_t (*read_iq)(int16_t *buf, size_t max_pairs, double *rate_hz);
+    // FE_KIND_IQ: tune the chip this far from the client's centre; the engine
+    // shifts the IQ back (fox_iqconv_set_shift), so the client still sees its
+    // centre frequency at DC. Keeps a signal at the centre off the chip's DC
+    // and its mixer images. 0: tune to the centre.
+    int32_t lo_offset_hz;
 } frontend_t;
 
 extern const frontend_t fe_sx127x;

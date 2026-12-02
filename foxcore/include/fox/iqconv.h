@@ -8,6 +8,8 @@
 //    client asked for (the LR2021 raw route runs ~0.5% off nominal, and an
 //    rtl_tcp client has no way to learn the true rate),
 //  * remove DC (the LR2021 ROM path has no DC correction),
+//  * optionally shift the spectrum (a front end tuned off the client's
+//    centre, see frontend_t.lo_offset_hz),
 //  * scale int16 into the cu8 range with a programmable digital gain.
 //
 // Resampling is linear interpolation: fine for the small ratio corrections
@@ -32,6 +34,12 @@ typedef struct {
     bool primed;
     float dc_i, dc_q;    // running DC estimate (input units)
     float dc_alpha;      // 0 disables DC removal
+    // Frequency shift (fox_iqconv_set_shift): a unit phasor that turns by
+    // (rot_di, rot_dq) per input sample, renormalized every 4096 samples.
+    float shift_hz;      // 0: off
+    float rot_i, rot_q, rot_di, rot_dq;
+    uint32_t rot_n;
+    double in_rate_hz;
     float scale;         // input units -> LSB
     // Automatic digital gain: when auto_rms > 0, `scale` follows the output
     // RMS toward auto_rms LSB (time constant ~auto_tau_samples), backing off
@@ -51,6 +59,10 @@ void fox_iqconv_set_rates(fox_iqconv_t *c, double in_rate_hz, double out_rate_hz
 // Enable (target_rms > 0) or disable automatic digital gain.
 void fox_iqconv_set_auto(fox_iqconv_t *c, float target_rms, float tau_samples, float scale_min,
                          float scale_max);
+// Move every input frequency by `shift_hz` (positive: up), after DC removal
+// and before resampling, so the source's DC moves away with the spectrum
+// already removed. 0 turns it off. Follows later fox_iqconv_set_rates().
+void fox_iqconv_set_shift(fox_iqconv_t *c, float shift_hz);
 // Convert up to `n_in` interleaved int16 pairs into at most `max_out` cu8
 // pairs. Returns pairs written; `*consumed` (if non-NULL) receives how many
 // input pairs were absorbed. When `out` fills first, feed the remaining input

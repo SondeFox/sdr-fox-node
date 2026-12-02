@@ -323,10 +323,11 @@ static void relisten(void)
     if (s_fe->kind == FE_KIND_IQ) {
         // A native-IQ front end captures the whole span around its LO: no
         // sweeps, no AFC (the client sees the real spectrum and does its own
-        // channel search), the listen modes do not apply.
+        // channel search), the listen modes do not apply. The LO may sit
+        // off the centre; the converter shifts the IQ back (lo_offset_hz).
         E.listen = E.center;
         E.scan = SCAN_OFF;
-        tune_fe(E.center, true);
+        tune_fe((uint32_t)((int64_t)E.center + s_fe->lo_offset_hz), true);
         return;
     }
     tune_fe(E.listen + E.afc.correction_hz, true);
@@ -704,6 +705,7 @@ static void publish_status(void)
     st.rate_too_high = rate_too_high(E.rate);
     st.center_hz = E.center;
     st.listen_hz = E.listen;
+    st.lo_offset_hz = s_fe->kind == FE_KIND_IQ ? s_fe->lo_offset_hz : 0;
     if (s_status.frontend_ok && s_fe->range) {
         st.fe_min_hz = E.fe_lo;
         st.fe_max_hz = E.fe_hi;
@@ -785,6 +787,10 @@ static void engine_task(void *arg)
     fox_afc_init(&E.afc, 0.5f, 0.015f, 8000);
     fox_snr_init(&E.snr, 0.2f);
     fox_iqconv_init(&E.conv, E.iq_rate, E.rate, 1.0f / 32.f, 1e-3f);
+    if (s_fe->kind == FE_KIND_IQ) {
+        // LO at centre + offset: a signal at the centre arrives at -offset.
+        fox_iqconv_set_shift(&E.conv, (float)s_fe->lo_offset_hz);
+    }
     if (s_status.frontend_ok) {
         s_fe->set_gain(true, E.gain);
         apply_settings(true);

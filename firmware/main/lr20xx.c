@@ -486,6 +486,7 @@ int lr20xx_raw_start(lr20xx_t *d, const lr20xx_raw_cfg_t *cfg, lr20xx_raw_reader
         TRY(lr20xx_get_errors(d, &errs));
         if (errs & LR20XX_ERROR_HF_XOSC_START) {
             d->errors_after_setup = errs;
+            d->failed_op = LR20XX_OP_CALIBRATE; // where the missing HF clock showed
             return LR20XX_ERR_XOSC;
         }
     }

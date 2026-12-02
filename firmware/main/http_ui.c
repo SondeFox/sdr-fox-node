@@ -291,7 +291,7 @@ static esp_err_t h_status(httpd_req_t *req)
         "{\"frontend\":\"%s\",\"frontend_desc\":\"%s\",\"chip\":\"%s\",\"frontend_ok\":%s,\"native_iq\":%s,\"board\":\"%s\","
         "\"fe_min_hz\":%lu,\"fe_max_hz\":%lu,\"freq_out_of_range\":%s,"
         "\"client\":%s,\"peer\":\"%s\",\"mbit_s\":%.3f,\"bytes_sent\":%llu,\"sessions\":%lu,\"commands\":%lu,"
-        "\"rate_hz\":%lu,\"max_rate_hz\":%lu,\"rate_too_high\":%s,\"center_hz\":%lu,\"listen_hz\":%lu,\"carrier_offset_hz\":%ld,\"carrier_in_span\":%s,"
+        "\"rate_hz\":%lu,\"max_rate_hz\":%lu,\"rate_too_high\":%s,\"center_hz\":%lu,\"listen_hz\":%lu,\"lo_offset_hz\":%ld,\"carrier_offset_hz\":%ld,\"carrier_in_span\":%s,"
         "\"ppm\":%ld,\"agc\":%s,\"gain_tenth_db\":%d,\"profile\":\"%s\",\"mode\":\"%s\",\"scan_state\":\"%s\","
         "\"rssi_dbm\":%.1f,\"floor_dbm\":%.1f,\"snr_db\":%.1f,\"amplitude\":%u,\"afc_hz\":%ld,\"duty\":%.4f,"
         "\"edges_per_s\":%lu,\"edge_overflows\":%lu,\"samples_out\":%llu,\"blocks_queued\":%lu,"
@@ -307,7 +307,7 @@ static esp_err_t h_status(httpd_req_t *req)
         r.connected ? "true" : "false", r.peer, r.mbit_s, (unsigned long long)r.bytes_sent,
         (unsigned long)r.sessions, (unsigned long)r.commands,
         (unsigned long)s.rate_hz, (unsigned long)s.max_rate_hz, s.rate_too_high ? "true" : "false", (unsigned long)s.center_hz, (unsigned long)s.listen_hz,
-        (long)s.carrier_offset_hz, s.carrier_in_span ? "true" : "false",
+        (long)s.lo_offset_hz, (long)s.carrier_offset_hz, s.carrier_in_span ? "true" : "false",
         (long)s.ppm, s.agc ? "true" : "false", s.gain_tenth_db, s.profile ? s.profile : "", s.mode ? s.mode : "",
         s.scan_state ? s.scan_state : "",
         s.rssi_dbm, s.floor_dbm, s.snr_db, s.amplitude, (long)s.afc_hz, s.duty,

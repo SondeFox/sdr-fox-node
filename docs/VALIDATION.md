@@ -27,7 +27,9 @@ What has been checked, how, and what has not.
 | Review of the T-Beam charger code | 2 lenses (registers against the datasheet; failure modes), after a 3-source register cross-check | 5 findings, all fixed: charging never re-enabled after a failed check (high); battery/TS writes gating the radio rail; an unchecked disable write; AXP192 readback missing the enable bit; no retry of the chip-ID read |
 | Adversarial review of the USB code | 2 lenses (netif, handover/log), each finding re-checked | 8 findings, 5 upheld (all low), all fixed; re-tested on the W12 |
 | **USB network device (W12, macOS host)** | CDC-NCM, rtl_tcp probe over the cable | **4.0 Mbit/s, 249.9 kS/s avg over 30 s, 0 drops** |
-| **LR2021 raw IQ on the Meshnology W16 (USB, macOS host)** | TCXO session at 1.8 V, CDC-NCM, `tools/rtltcp_probe.py` 30 s at 906.875 MHz (section below) | **4.0 Mbit/s, 249.65 kS/s avg, 0 stalls, 0 LR2021 losses**; Meshtastic LongFast packets from a nearby X1 up to 17.8 dB over the floor |
+| **LR2021 raw IQ on the Meshnology W16 (USB, macOS host)** | TCXO session at 1.8 V, CDC-NCM, `tools/rtltcp_probe.py` 60 s at 906.875 MHz, LR2021 counters read after the stream (section below) | **249,843 S/s avg, 0 stalls, 0 LR2021 losses or errors, 0 of 3,661 blocks dropped**; 30 s at 403 MHz also lossless; Meshtastic LongFast packets from a nearby X1 up to 17.8 dB over the floor |
+| W16 SPI clock spurs | line clusters at multiples of the 16 MHz LR2021 SPI clock; A/B of the SPI pins' drive strength with a fixed IQ scale (section below) | weaker drive (`GPIO_DRIVE_CAP_0`, now the W16 default) lowers them by 5-13 dB (400.02 MHz: 13 dB) and still streams losslessly; they remain 24-39 dB over the floor. W12 not checked |
+| W16 and an RS41 at 400 MHz | SondeFox debug capture (iPhone over Wi-Fi) of RS41 Y1332039 next to the W16, decoded offline; bench test of the same sonde over USB (section below) | the 400.02 MHz spur is not the problem (20.8 kHz from the sonde). Tuned onto the sonde, the receiver's 3rd-harmonic response puts an inverted copy with 3× the deviation on top of it: 0 of 60 frames clean in the capture. With the LR2021 now tuned 10 kHz below the client's centre and shifted back, the copy lands 40 kHz below the sonde: **11 of 11 frames clean**, 30 s at 400 MHz lossless. W12 not checked |
 | USB link from an iPhone/iPad | — | **not yet tested** |
 | Reflash with no buttons | `POST /api/usb-serial`, then esptool | **works**: port in ~3 s, back on NCM ~2 s after flashing (19 s in all) |
 | USB suspend, unplug on battery, host stops reading | — | **not yet tested**; TX fails fast by design (see ARCHITECTURE) |
@@ -281,12 +283,17 @@ the quiet −74 dBFS at 403 MHz is consistent with that. The raw route itself
 works at 403 MHz, but radiosonde reception needs a 433 MHz board variant or
 another LR2021 board with a 400–470 MHz front end.
 
-## Meshnology W16 (2026-11-29, on hardware, macOS host)
+## Meshnology W16 (2026-11-29 and 2026-11-30, on hardware, macOS host)
 
 The W16 is an LR2021 module (schematic W16-LR2021-MOD-V0.1) on Meshnology's W11
 ESP32-S3R8 mini module. Unlike the W12 it has a TCXO and no front end, so it
 exercises the ESP32 TCXO session and the no-RF-switch path.
 
+- **Band.** Meshnology's W16 wiki specifies the sub-GHz port as "Sub-GHz
+  (868/915 MHz)" and names no band variants. The schematic has no SAW
+  filter: the LF port goes through a matching network of a few nH and pF
+  straight to its IPEX connector. The W16's sensitivity around 400 MHz has
+  not been measured.
 - **Pins.** SPI, NRESET, BUSY and the DIO7 IRQ are from the vendor's Arduino
   demos. Driving each LR2021 DIO as a GPIO output (RadioLib test firmware)
   showed DIO7 -> GPIO42, DIO8 -> GPIO40, DIO9 -> GPIO41, and nothing for DIO5,
@@ -301,19 +308,142 @@ exercises the ESP32 TCXO session and the no-RF-switch path.
   back once the power dropped. Retuning the X1 into that +22 dBm carrier at a
   few centimetres failed front-end calibration (opcode 0x0123, chip error
   0x4000, SRC saturation); tuning first and keying the carrier after avoids it.
-- **Session.** `/api/status` after boot: `frontend_ok`, 2 sessions, 0 losses,
-  0 errors, peak FIFO 676 B, CDC-NCM mounted at 192.168.7.1.
-- **Stream.** `tools/rtltcp_probe.py --host 192.168.7.1 --freq 906875000
-  --seconds 30`: 14,979,296 bytes, 3.98-4.02 Mbit/s each second, 249,651 S/s
-  average, stalls=0, rail fraction 0.15%.
+- **Session (2026-11-29).** `/api/status` read after boot, before any stream:
+  `frontend_ok`, 2 sessions, 0 losses, 0 errors, peak FIFO 676 B, CDC-NCM
+  mounted at 192.168.7.1. That day's loss count covers only the boot; the
+  2026-11-30 runs below read it after streaming.
+- **Stream (2026-11-29).** `tools/rtltcp_probe.py --host 192.168.7.1 --freq
+  906875000 --seconds 30 --out w16-906.cu8` (the rail fraction and the burst
+  analysis need the saved capture): 14,979,296 bytes, 3.98-4.02 Mbit/s each
+  second, 249,651 S/s average, stalls=0, rail fraction 0.15%.
 - **Real RF.** An X1 running Meshtastic (US LongFast) sent three packets
   during the capture; each shows as a 0.6 s burst 16.3-17.8 dB over the
   floor, occupying about +/-107 kHz.
+- **Stream (2026-11-30, flashed from 11478cf).** 60 s at 906.875 MHz:
+  249,843 S/s, 0 stalls; `lr2021` in `/api/status` after the stream: 3
+  sessions, 0 losses, 0 errors; 0 of 3,661 blocks dropped. 30 s at 403 MHz:
+  249,648 S/s, 0 stalls, 0 losses.
+- **Clocks.** The node measures the raw rate against the ESP32's crystal
+  at 249,986.6 S/s (`iq_in_rate`): that crystal runs about +53 ppm against
+  the W16's TCXO. The LR2021's 416 MHz reference harmonic (13 x 32 MHz),
+  tuned at 416.010 MHz, lands at -9.9983 kHz (65536-point FFT, 3.8 Hz bins),
+  29 dB over the in-band median.
+- **Noise level at 403 MHz.** -57 to -64 dBFS (the node log's raw level) at
+  gain step 12; -66.3 dBFS in a later reading. The W12, behind its 902-928 MHz
+  SAW, shows -74 dBFS there. These are levels, not sensitivity.
+- **Reflash with no buttons.** `POST /api/usb-serial`: serial port in 3 s,
+  back on USB networking 19 s after the request. Four later reflashes with
+  esptool at 921600 baud: port after 2.2-2.3 s, flash done after 11.3-11.4 s,
+  web server answering 16.3-16.4 s after the request. The web page (HTTP 200)
+  and the mDNS `_rtl-tcp._tcp` advert are seen over USB.
 - **Build.** Same as the W12: `pio run` compiles, its SCons link step fails
   here (`SCons.Tool.FortranCommon`), and ninja in the generated build tree
   links; `tools/make_dist.sh --no-build meshnology-w16` then converts and
   merges with the system esptool.
-- **Not tested:** Wi-Fi soft-AP streaming, the battery, 2.4 GHz, and a sonde.
+- **Not tested:** Wi-Fi soft-AP streaming, the battery, 2.4 GHz, 400 MHz
+  sensitivity, and a sonde.
+
+### W16: SPI clock spurs (2026-11-30)
+
+Fixed-frequency line clusters sit at 416.0213 MHz and 928.0476 MHz, 30-41 dB
+over the floor at gain step 12. They are the 26th and 58th harmonics of the
+LR2021's 16 MHz SPI clock, which is made from the ESP32's crystal: 16.00082 MHz,
++51 ppm against the TCXO. They drift with that crystal (416.02155 to
+416.02196 MHz across the day). The strongest lines of a cluster are about
+1.67 kHz apart, the 600 µs FIFO-read cadence (`WAKE_US` in `fe_lr2021.c`),
+because the clock runs only during reads; at 416 and 928 MHz weaker lines sit
+in between. Every multiple of 16 MHz is affected, including 400.02 MHz at the
+bottom of the sonde band.
+
+**Experiment: weaker SPI drive.** `gpio_set_drive_capability(...,
+GPIO_DRIVE_CAP_0)` on SCK, MOSI and NSS after `spi_bus_add_device` (the
+default is `GPIO_DRIVE_CAP_2`), compared build against build on the same W16.
+The order was B, A, B, reflashing each time. Each capture used a fixed IQ scale
+(`iq_shift=2`, so dBFS compares across builds) and manual gain 47.5 dB (step
+12). It ran 8 s after 1.5 s of settling, with a 16384-point Hann FFT averaged
+over 243 half-overlapping frames (15.3 Hz bins). The floor is the median within
+±25 kHz of the tuned frequency, leaving out ±3 kHz around the cluster.
+
+| Line (tuned at) | Default drive (A) | `GPIO_DRIVE_CAP_0` (B, two flashes) | Change |
+|---|---|---|---|
+| 400.0208 MHz (400.030 MHz) | -10.7 dBFS, 47.1 dB over the floor | -24.1 / -23.4 dBFS, 35.7 / 38.6 dB | -13 dB |
+| 416.0216-416.0220 MHz (416.030 MHz) | -16.9 dBFS; floor -51.6 dBFS | -28.4 / -26.0 dBFS; floor -61.0 / -61.8 dBFS | line -9 to -12 dB, floor -10 dB |
+| 928.0475 MHz (928.060 MHz) | -12.7 dBFS, 30.9 dB | -18.2 / -17.7 dBFS, 24.7 / 24.3 dB | -5 dB |
+| Control: the TCXO's 416.000 MHz harmonic (416.010 MHz) | -29.2 dBFS, 20.8 dB | -29.2 / -29.0 dBFS, 30.7 / 31.7 dB | line 0 dB |
+| Floor at 403.000 MHz, away from any harmonic | -60.4 dBFS | -60.5 dBFS | 0 dB |
+
+- The weaker drive lowers the SPI lines by 5-13 dB. It also removes a
+  broadband skirt that raised the floor around 416.02 MHz by about 10 dB,
+  which is why the TCXO line 21 kHz away gained 10 dB over its floor. The
+  floor away from the harmonics (403 MHz) and the TCXO line are unchanged.
+  So the gain matches across the builds, and the drive change acts only on
+  the spurs. The lines still stand 24-39 dB over the floor: reduced, not gone.
+- With automatic digital gain (first runs), the 416 MHz cluster's level over
+  its floor hardly changed, because that floor fell with it. Only a fixed
+  scale shows the absolute drop.
+- Streaming with the weaker drive: 60 s at 906.875 MHz, 249,839 S/s, 0 stalls,
+  0 LR2021 losses and 0 errors during the stream, 0 of 3,661 blocks dropped.
+  Every session start and retune of the spur runs succeeded (`lr2021.errors`
+  stayed 0). The change is kept, for the W16 only
+  (`LR_SPI_DRIVE` in `board.h`).
+- **W12 not checked** (none attached). Its LR2021 SPI also runs at 16 MHz
+  from the ESP32 crystal, so the same multiples are likely there. Its
+  416.0213 MHz line would sit 21 kHz from its crystal's 416.000 MHz harmonic.
+- Not tried: a lower SPI clock (16 MHz gives 2 MB/s for the 1 MB/s stream)
+  and jittering the read cadence to spread the lines.
+- The 400.02 MHz line can't be moved by choosing another SPI clock. The ESP32's
+  SPI clocks are 80 MHz (APB) or 40 MHz (XTAL) divided by a whole number, and
+  400 MHz = 5 × 80 MHz, so every choice has a harmonic at 400 MHz × the
+  crystal's error. This crystal's +52 ppm puts it 20.8 kHz above 400.000 MHz.
+
+### W16: an RS41 at 400 MHz and the 3rd-harmonic image (2026-11-30)
+
+**The capture.** SondeFox 0.15.5's debug bundle: an iPhone on the W16's Wi-Fi,
+60 s of IQ at 400.000 MHz and 250 kS/s, with RS41 Y1332039 transmitting next
+to the W16. SondeFox decoded 1 frame in the session. Offline (FM
+discriminator, RS41 header correlation, block CRCs without Reed-Solomon):
+
+- Frame headers were found in 57 of the 60 seconds, but 0 of 60 frames had
+  every block's CRC good (34% of blocks good).
+- The SPI spur at 400.0208 MHz sits 20.8 kHz from the sonde, which occupies
+  about ±7 kHz, so a channel filter removes it. It is not the cause.
+- The channel held **two copies of the sonde at the same centre**: the normal
+  one (±2.2 kHz), and an inverted one with 3× the deviation (±6.6 kHz; eye
+  opening ratio 3.05). The decodable one was the inverted copy. This is
+  the receiver's 3rd-harmonic response: the sonde's 1200 MHz harmonic, mixed
+  by the 3rd LO harmonic, arrives inverted at −3× its offset from the LO. The
+  W16 is matched for 868/915 MHz with no filter, so 1200 MHz gets in about as
+  well as 400 MHz.
+- Also in the capture: bursts of about 1.7 ms every 102.4 ms (79% of the
+  long ones within 1% of a multiple of 102.4 ms: Wi-Fi beacons) and shorter
+  0.1 ms bursts (data), about 10 a second, 10-20 dB over the signal. Zeroing
+  them left the block pass rate unchanged (33-34%), so they are secondary.
+  Over USB with no Wi-Fi client, only small events tied to the SPI cadence
+  appear.
+
+**Bench test** (later that day: the same sonde, now on 404.000 MHz, the W16
+over USB to the Mac, `tools/rtltcp_probe.py`, 8-12 s per run; frames counted
+by exact header and clean data blocks):
+
+| Tuning | Result |
+|---|---|
+| LO on the sonde (old firmware) | 7 of 7 frames clean; the image was weak in this geometry |
+| LO 30 kHz below the sonde | image at −91.4 kHz (= −3 × 30.47 kHz), inverted and 3× as wide, 13 dB below the direct signal (after the channel filter's roll-off); only 2 frames with a clean header (the sonde near the filter edge) |
+| LO 10 / 15 kHz below | 5 / 5 frames found, all clean |
+| LO 20 kHz below | only 2 frames with a clean header |
+| New firmware: client at 404.000 MHz, LO 10 kHz below, IQ shifted back | **11 of 11 frames clean**; the sonde at +0.47 kHz as before; the image at −41.4 kHz; the LO's DC at −10 kHz, 5.8 dB over the floor |
+
+**The change** (`LR_LO_OFFSET_HZ` in `fe_lr2021.c`, `frontend_t.lo_offset_hz`,
+`fox_iqconv_set_shift`): the LR2021 tunes 10 kHz below the client's centre
+and the converter shifts the IQ up by 10 kHz after DC removal, so the client
+sees its centre at DC as before. A sonde at the centre then has its image
+40 kHz below it, away from the spur above 400 MHz. With the new firmware:
+30 s at 400 MHz, 0 stalls, 0 LR2021 losses, 0 of 2,562 blocks dropped, core 1
+at 37% (about the same as before). The status JSON shows `lo_offset_hz`.
+
+Not tested: a sonde in flight (how strong the image is depends on the
+geometry: equal to the direct copy in the phone capture, 13 dB below on the
+bench), and the W12.
 
 ## Seeed MeshTracker X1 (2026-11-07, on hardware, macOS host)
 

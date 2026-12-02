@@ -158,6 +158,9 @@
 #define LR_HAS_TCXO 1
 #define LR_TCXO_TUNE 0x02    // LR20XX_TCXO_1V8
 #define LR_TCXO_START_US 1000
+// Weak SCK/MOSI/NSS drivers: the SPI clock's harmonics (400.02, 416.02,
+// 928.05 MHz) drop by 5-13 dB with no lost samples (docs/VALIDATION.md).
+#define LR_SPI_DRIVE GPIO_DRIVE_CAP_0
 
 #else
 // UI pins for later (not enabled): Heltec V2 OLED SDA 4 / SCL 15, RST 16

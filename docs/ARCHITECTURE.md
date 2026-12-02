@@ -115,9 +115,25 @@ is required, not optional.
   - **Spectrum orientation:** +offset = +frequency, not mirrored (measured:
     the LR2021's own 32 MHz harmonics at 416 and 928 MHz appear exactly at
     the expected offsets as the tuning steps by 20 kHz).
+  - **SPI clock spurs:** the 16 MHz SPI clock comes from the ESP32's crystal,
+    and its harmonics show up as narrow line clusters at every multiple of
+    16 MHz (400.02, 416.02, 928.05 MHz on the W16). They are spaced by the
+    600 µs read cadence, because the clock runs only during reads. Boards can
+    set `LR_SPI_DRIVE` in `board.h` to weaken the SCK, MOSI and NSS drivers.
+    The W16 uses `GPIO_DRIVE_CAP_0`, which lowers the lines by 5-13 dB with
+    no lost samples (VALIDATION).
+  - **LO offset:** the LR2021 tunes 10 kHz below the client's centre
+    (`LR_LO_OFFSET_HZ`), and `fox_iqconv` shifts the IQ back after DC
+    removal, so the client still sees its centre at DC. The receiver also
+    hears a strong signal's 3rd harmonic through the 3rd LO harmonic: an
+    inverted copy with 3× the deviation, at −3× the signal's offset from the
+    LO. Tuned exactly onto an RS41, the two copies overlapped and neither
+    decoded. With the offset, the copy lands 40 kHz below the centre and the
+    LO's DC 10 kHz below it (VALIDATION, W16).
   - **Passband:** about the LoRa bandwidth (R2.10). At 250 kS/s the useful
-    span is roughly ±25–30 kHz around the tuned frequency, not the full
-    250 kHz. Tune SondeFox within about 20 kHz of the sonde. BW 125 kHz
+    span is roughly ±25–30 kHz around the LO, not the full 250 kHz. With the
+    LO offset that is about −35 to +15 kHz around the client's centre. Tune
+    SondeFox within about 15 kHz of the sonde. BW 125 kHz
     (500 kS/s) widens this, but needs 26.67 MHz SPI, above the datasheet's
     16 MHz. It's reported gap-free but not enabled here yet.
   - **Levels:** noise is only a few counts of int16 at step 12–13. A fixed

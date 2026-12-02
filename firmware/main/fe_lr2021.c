@@ -41,6 +41,18 @@ static const char *TAG = "fe_lr2021";
 #define READ_PAIRS 1024u
 #define NOMINAL_RATE 250000.0     // 4 x LoRa BW 62.5 kHz
 
+// The LO sits this far from the client's centre (frontend_t.lo_offset_hz).
+// The receiver also hears a strong signal's 3rd harmonic through the 3rd LO
+// harmonic: an inverted copy with 3x the deviation at -3x its offset from the
+// LO. Tuned onto a 400 MHz RS41, both copies landed on the centre and neither
+// decoded (docs/VALIDATION.md). With the LO 10 kHz below, the copy lands
+// 40 kHz below the sonde, on the side away from the SPI spur at 400.02 MHz,
+// and the LO's DC 10 kHz below. Past ~15 kHz the sonde nears the edge of the
+// LoRa BW 62.5 channel filter and decoding suffers.
+#ifndef LR_LO_OFFSET_HZ
+#define LR_LO_OFFSET_HZ (-10000)
+#endif
+
 // ------------------------------------------------------------------- HAL
 
 static spi_device_handle_t s_spi;
@@ -184,6 +196,8 @@ static const char *err_name(int e)
     case LR20XX_ERR_NO_CHIP: return "no chip (status 00/FF)";
     case LR20XX_ERR_VERSION: return "ROM is not 1.24 (raw route unverified)";
     case LR20XX_ERR_PATCHED: return "a Semtech PRAM patch is active";
+    case LR20XX_ERR_ARG: return "bad argument";
+    case LR20XX_ERR_XOSC: return "TCXO did not start";
     default: return "error";
     }
 }
@@ -517,6 +531,18 @@ static esp_err_t fe_init(void)
     if (e != ESP_OK) {
         return e;
     }
+#ifdef LR_SPI_DRIVE
+    // Softer SPI edges: the 16 MHz SCK's harmonics land in band (26 x 16 MHz
+    // = 416.02 MHz, 25 x = 400.02 MHz).
+    gpio_set_drive_capability(LR_PIN_SCK, LR_SPI_DRIVE);
+    gpio_set_drive_capability(LR_PIN_MOSI, LR_SPI_DRIVE);
+    gpio_set_drive_capability(LR_PIN_NSS, LR_SPI_DRIVE);
+    {
+        gpio_drive_cap_t c = GPIO_DRIVE_CAP_DEFAULT;
+        gpio_get_drive_capability(LR_PIN_SCK, &c);
+        ESP_LOGI(TAG, "SPI drive capability %d", (int)c);
+    }
+#endif
 
     lr20xx_hal_t hal = {.ctx = NULL, .xfer = hal_xfer, .wait_busy = hal_wait_busy,
                         .set_reset = hal_reset, .delay_us = hal_delay};
@@ -536,7 +562,9 @@ static esp_err_t fe_init(void)
     int err = start_session(s_want_freq);
     xSemaphoreGive(s_bus);
     if (err) {
+        // A chip that answered but whose TCXO never started is not a missing chip.
         return err == LR20XX_ERR_VERSION || err == LR20XX_ERR_PATCHED ? ESP_ERR_NOT_SUPPORTED
+             : err == LR20XX_ERR_XOSC                                ? ESP_ERR_INVALID_STATE
                                                                      : ESP_ERR_NOT_FOUND;
     }
     ESP_LOGI(TAG, "LR2021 ROM %u.%u on %s: raw CS16 route up, ~%.0f S/s, gain step %u",
@@ -641,6 +669,7 @@ const frontend_t fe_lr2021 = {
     .set_profile = fe_set_profile,
     .read_rssi = fe_read_rssi,
     .read_iq = fe_read_iq,
+    .lo_offset_hz = LR_LO_OFFSET_HZ,
 };
 
 #else // !BOARD_HAS_LR20XX
