@@ -12,17 +12,18 @@ has been measured on a W12, a classic ESP32, or with a weak signal.
 
 ## Build
 
-libsonde is not in this repository and has its own licence. Point the build
-at a SondeFox checkout:
+libsonde is not in this repository and has its own licence. The build looks
+for it in this order:
 
-```sh
-cmake -S firmware -B firmware/.pio/build/meshnology-w16 \
-      -DFOXNODE_LIBSONDE_DIR=/path/to/SondeFox/native/libsonde ...
-# or, for PlatformIO:
-FOXNODE_LIBSONDE_DIR=/path/to/SondeFox/native/libsonde pio run -e meshnology-w16
-```
+1. `-DFOXNODE_LIBSONDE_DIR=/path/to/SondeFox/native/libsonde`
+2. the environment variable `FOXNODE_LIBSONDE_DIR` (for PlatformIO:
+   `FOXNODE_LIBSONDE_DIR=... pio run -e meshnology-w16`)
+3. a SondeFox checkout beside this repository (`../SondeFox`)
 
-Without `FOXNODE_LIBSONDE_DIR` the firmware builds as before; `/api/tracker`
+`-DFOXNODE_LIBSONDE_DIR=` (empty) leaves the decoder out even when a checkout
+is there. The configure output says which it is ("Tracker mode: ...").
+
+Without libsonde the firmware builds as before; `/api/tracker`
 then answers `{"built":false}`. The decoder adds about 160 KB to the image
 (1.15 MB of the 1.5 MB app partition on the W16).
 `-DFOXNODE_STAGE_PROFILE=1` adds libsonde's per-stage cycle counters to the

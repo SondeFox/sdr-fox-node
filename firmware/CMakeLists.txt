@@ -7,13 +7,25 @@ set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../foxcore")
 
 # Optional: tracker mode (main/tracker.h), decoding on the node with libsonde,
 # SondeFox's decoder core. libsonde is not in this repository and has its own
-# licence; point FOXNODE_LIBSONDE_DIR at SondeFox's native/libsonde to build
-# with it:
-#   cmake -DFOXNODE_LIBSONDE_DIR=/path/to/SondeFox/native/libsonde ...
-#   FOXNODE_LIBSONDE_DIR=/path/to/SondeFox/native/libsonde pio run -e meshnology-w16
-# Without it the firmware is the plain rtl_tcp source.
-if(NOT FOXNODE_LIBSONDE_DIR AND DEFINED ENV{FOXNODE_LIBSONDE_DIR})
-    set(FOXNODE_LIBSONDE_DIR "$ENV{FOXNODE_LIBSONDE_DIR}" CACHE PATH "SondeFox native/libsonde (tracker mode)")
+# licence. It is found, in this order:
+#   1. -DFOXNODE_LIBSONDE_DIR=/path/to/SondeFox/native/libsonde
+#   2. the environment variable of the same name (PlatformIO builds)
+#   3. a SondeFox checkout beside this repository (../SondeFox)
+# Without one the firmware is the plain rtl_tcp source. To leave the decoder
+# out although a checkout is there: -DFOXNODE_LIBSONDE_DIR= (empty).
+if(NOT DEFINED FOXNODE_LIBSONDE_DIR)
+    get_filename_component(foxnode_sibling_libsonde
+                           "${CMAKE_CURRENT_LIST_DIR}/../../SondeFox/native/libsonde" ABSOLUTE)
+    if(DEFINED ENV{FOXNODE_LIBSONDE_DIR})
+        set(FOXNODE_LIBSONDE_DIR "$ENV{FOXNODE_LIBSONDE_DIR}" CACHE PATH "SondeFox native/libsonde (tracker mode)")
+    elseif(EXISTS "${foxnode_sibling_libsonde}/include/sonde.h")
+        set(FOXNODE_LIBSONDE_DIR "${foxnode_sibling_libsonde}" CACHE PATH "SondeFox native/libsonde (tracker mode)")
+    endif()
+endif()
+if(FOXNODE_LIBSONDE_DIR)
+    message(STATUS "Tracker mode: libsonde at ${FOXNODE_LIBSONDE_DIR}")
+else()
+    message(STATUS "Tracker mode: off (no libsonde)")
 endif()
 if(FOXNODE_LIBSONDE_DIR)
     if(NOT EXISTS "${FOXNODE_LIBSONDE_DIR}/include/sonde.h")
