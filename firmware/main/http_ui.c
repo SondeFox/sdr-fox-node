@@ -24,6 +24,7 @@
 #include "rtltcp_server.h"
 #include "sdkconfig.h"
 #include "settings.h"
+#include "tracker.h"
 #include "ui_task.h"
 #include "ui_view.h"
 
@@ -695,6 +696,130 @@ static esp_err_t h_log(httpd_req_t *req)
     return err;
 }
 
+// ------------------------------------------------------------ tracker API
+
+// GET /api/tracker: configuration, decoder load and the sondes heard.
+static esp_err_t h_tracker_get(httpd_req_t *req)
+{
+    GUARD_GET(req);
+    char *buf = malloc(8192);
+    if (!buf) {
+        return httpd_resp_send_500(req);
+    }
+    size_t n = tracker_json(buf, 8192);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t err = httpd_resp_send(req, buf, (ssize_t)n);
+    free(buf);
+    return err;
+}
+
+// POST /api/tracker: form fields named after the tracker settings
+// (tracker.h), all applied together and saved; clear=1 forgets the sondes
+// heard and zeroes the counters.
+static esp_err_t h_tracker_post(httpd_req_t *req)
+{
+    GUARD_POST(req);
+    static char body[512]; // httpd runs one handler at a time
+    if (read_body(req, body, sizeof(body)) < 0) {
+        return httpd_resp_send_500(req);
+    }
+    if (!tracker_built()) {
+        return send_json(req, "501 Not Implemented",
+                         "{\"ok\":false,\"note\":\"this firmware was built without the decoder\"}");
+    }
+    static const char *const keys[] = {"enabled", "rs41", "others", "core", "demod_96k", "dc_notch",
+                                       "repeat", "dwell_ms", "bw_hz", "span_hz", "freqs"};
+    tracker_config_t cfg;
+    tracker_get_config(&cfg);
+    char v[160];
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+        if (httpd_query_key_value(body, keys[i], v, sizeof(v)) != ESP_OK) {
+            continue;
+        }
+        url_decode(v);
+        if (tracker_edit(&cfg, keys[i], v) != ESP_OK) {
+            char reply[96];
+            snprintf(reply, sizeof(reply), "{\"ok\":false,\"note\":\"bad value for %s\"}", keys[i]);
+            return send_json(req, "400 Bad Request", reply);
+        }
+    }
+    esp_err_t err = tracker_commit(&cfg);
+    if (err == ESP_ERR_INVALID_ARG) {
+        return send_json(req, "400 Bad Request", "{\"ok\":false,\"note\":\"value out of range\"}");
+    }
+    if (err != ESP_OK) {
+        return send_json(req, "500 Internal Server Error", "{\"ok\":false,\"note\":\"applied, not saved\"}");
+    }
+    if (httpd_query_key_value(body, "clear", v, sizeof(v)) == ESP_OK && v[0] == '1') {
+        tracker_clear();
+    }
+    ESP_LOGI(TAG, "tracker %s, %u frequenc%s (web)", cfg.enabled ? "on" : "off", cfg.n_freqs,
+             cfg.n_freqs == 1 ? "y" : "ies");
+    return send_json(req, NULL, "{\"ok\":true}");
+}
+
+// POST /api/tracker/replay?fmt=cu8|cs16&lo=<Hz>[&rate=250000][&loops=1][&pace=1]
+// with a recording as the body: decode it on the node instead of the radio.
+// POST /api/tracker/replay?stop=1 ends one.
+static esp_err_t h_tracker_replay(httpd_req_t *req)
+{
+    GUARD_POST(req);
+    char q[160] = "", v[24];
+    httpd_req_get_url_query_str(req, q, sizeof(q));
+    if (httpd_query_key_value(q, "stop", v, sizeof(v)) == ESP_OK) {
+        tracker_replay_stop();
+        return send_json(req, NULL, "{\"ok\":true}");
+    }
+    int fmt = TRACKER_REPLAY_CU8;
+    uint32_t lo = 0, rate = 250000, loops = 1;
+    bool pace = false;
+    if (httpd_query_key_value(q, "fmt", v, sizeof(v)) == ESP_OK && !strcmp(v, "cs16")) {
+        fmt = TRACKER_REPLAY_CS16;
+    }
+    if (httpd_query_key_value(q, "lo", v, sizeof(v)) == ESP_OK) {
+        lo = (uint32_t)strtoul(v, NULL, 10);
+    }
+    if (httpd_query_key_value(q, "rate", v, sizeof(v)) == ESP_OK) {
+        rate = (uint32_t)strtoul(v, NULL, 10);
+    }
+    if (httpd_query_key_value(q, "loops", v, sizeof(v)) == ESP_OK) {
+        loops = (uint32_t)strtoul(v, NULL, 10);
+    }
+    if (httpd_query_key_value(q, "pace", v, sizeof(v)) == ESP_OK) {
+        pace = v[0] == '1';
+    }
+    const size_t len = req->content_len;
+    if (!tracker_built() || lo == 0 || len < 4096 || len > 7u * 1024 * 1024 || loops == 0 || loops > 1000) {
+        return send_json(req, "400 Bad Request",
+                         "{\"ok\":false,\"note\":\"needs the decoder, lo=<Hz> and a body of 4 KB to 7 MB\"}");
+    }
+    tracker_replay_stop(); // also frees the previous recording: two do not fit
+    uint8_t *data = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!data) {
+        return send_json(req, "507 Insufficient Storage", "{\"ok\":false,\"note\":\"no PSRAM for the recording\"}");
+    }
+    size_t got = 0;
+    while (got < len) {
+        int r = httpd_req_recv(req, (char *)data + got, len - got);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT) {
+            continue;
+        }
+        if (r <= 0) {
+            heap_caps_free(data);
+            return ESP_FAIL;
+        }
+        got += (size_t)r;
+    }
+    esp_err_t err = tracker_replay(data, len & ~(size_t)3, fmt, rate, lo, loops, pace);
+    if (err != ESP_OK) {
+        return send_json(req, "409 Conflict", "{\"ok\":false,\"note\":\"replay not started\"}");
+    }
+    ESP_LOGI(TAG, "tracker replay: %u bytes, LO %lu Hz, %lu loop(s)%s", (unsigned)len, (unsigned long)lo,
+             (unsigned long)loops, pace ? ", real time" : "");
+    return send_json(req, NULL, "{\"ok\":true}");
+}
+
 // ------------------------------------------------------------ display API
 
 static esp_err_t no_display(httpd_req_t *req)
@@ -864,6 +989,9 @@ esp_err_t http_ui_start(void)
         {.uri = "/api/ui", .method = HTTP_GET, .handler = h_ui},
         {.uri = "/api/screen", .method = HTTP_GET, .handler = h_screen},
         {.uri = "/api/ui/press", .method = HTTP_POST, .handler = h_ui_press},
+        {.uri = "/api/tracker", .method = HTTP_GET, .handler = h_tracker_get},
+        {.uri = "/api/tracker", .method = HTTP_POST, .handler = h_tracker_post},
+        {.uri = "/api/tracker/replay", .method = HTTP_POST, .handler = h_tracker_replay},
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); ++i) {
         httpd_register_uri_handler(h, &uris[i]);

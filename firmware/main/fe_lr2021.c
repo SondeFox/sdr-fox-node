@@ -558,8 +558,17 @@ static esp_err_t fe_init(void)
     s_gain_step = cfg.lr_gain_step <= 13 ? cfg.lr_gain_step : 12;
 
     // First session synchronously, so init reports a missing or unsupported chip.
+    // A chip that answers but fails a set-up step gets a few more tries: the
+    // front-end calibration (CalibFE) failed now and then at boot with a
+    // strong transmitter beside the antenna (an RS41 on the bench at -5 dBFS,
+    // chip errors 0x4000), and worked on the next attempt. Every attempt
+    // starts from a chip reset.
     xSemaphoreTake(s_bus, portMAX_DELAY);
     int err = start_session(s_want_freq);
+    for (int attempt = 0; attempt < 4 && err && err != LR20XX_ERR_VERSION && err != LR20XX_ERR_PATCHED; ++attempt) {
+        vTaskDelay(pdMS_TO_TICKS(200));
+        err = start_session(s_want_freq);
+    }
     xSemaphoreGive(s_bus);
     if (err) {
         // A chip that answered but whose TCXO never started is not a missing chip.

@@ -53,3 +53,8 @@ CONFIG_MDNS_PREDEF_NETIF_ETH=n
 # the server falls back to advertising itself as DNS, and a phone would send
 # name lookups to a node that cannot answer them.
 CONFIG_LWIP_DHCPS_ADD_DNS=n
+
+# --- per-task CPU time: the tracker reports its decoder's load and each
+# core's (GET /api/tracker)
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y

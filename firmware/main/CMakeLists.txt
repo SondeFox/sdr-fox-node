@@ -17,3 +17,15 @@ endif()
 if(FOXNODE_BOARD)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE FOXNODE_BOARD_${FOXNODE_BOARD})
 endif()
+
+# Tracker mode (tracker.h). Requirements are fixed before cache variables are
+# visible, so libsonde is linked here rather than through REQUIRES; its
+# component name is its directory's name.
+if(FOXNODE_LIBSONDE_DIR)
+    get_filename_component(libsonde_name "${FOXNODE_LIBSONDE_DIR}" NAME)
+    idf_component_get_property(libsonde_lib ${libsonde_name} COMPONENT_LIB)
+    target_sources(${COMPONENT_LIB} PRIVATE "tracker.cpp")
+    target_link_libraries(${COMPONENT_LIB} PRIVATE ${libsonde_lib})
+else()
+    target_sources(${COMPONENT_LIB} PRIVATE "tracker_stub.c")
+endif()

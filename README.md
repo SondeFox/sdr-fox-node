@@ -42,6 +42,14 @@ has no filter, but Meshnology specifies its sub-GHz port for 868/915 MHz,
 and its sensitivity around 400 MHz has not been measured. So for sondes use
 a 433 MHz LR2021 board. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+
+## Tracker mode (experimental)
+
+A node with an LR2021 can also decode radiosondes itself while no rtl_tcp
+client is connected, with SondeFox's libsonde built in. See
+[docs/TRACKER.md](docs/TRACKER.md) for the build switch, the HTTP API and the
+measured limits.
+
 ## Quick start
 
 1. Get a flashable image for your board: download it from the

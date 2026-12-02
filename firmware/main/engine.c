@@ -17,6 +17,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "settings.h"
+#include "tracker.h"
 
 static const char *TAG = "engine";
 
@@ -130,6 +131,9 @@ typedef struct {
     uint32_t fe_lo, fe_hi; // front end's tunable range
     int32_t carrier_off;
     bool carrier_in_span;
+    // tracker mode: the centre the tracker last asked for; 0 while a client
+    // has the radio or the tracker has nothing to listen to
+    uint32_t trk_centre;
     // DSP
     fox_synth_t synth;
     fox_afc_t afc;
@@ -490,10 +494,20 @@ static void handle_msgs(void)
             flush_full();
             fox_synth_restart(&E.synth, render_horizon());
             ESP_LOGI(TAG, "client %s", E.client ? "connected" : "gone");
+            // The SDR client always wins the radio; the tracker gets it back
+            // (and retunes, see tracker_tick) when the client has gone.
+            E.trk_centre = 0;
+            tracker_set_preempted(E.client);
             if (!E.client) {
                 // Idle at the native rate: a client that asked for 2.4 MS/s
                 // must not leave core 1 saturated after it has gone.
                 set_rate(DEFAULT_RATE);
+                if (tracker_wanted_centre() && !E.agc) {
+                    // The client's manual gain was its own: back to the
+                    // node's configured step for decoding.
+                    E.agc = true;
+                    s_fe->set_gain(true, E.gain);
+                }
             }
             break;
         case MSG_SETTINGS:
@@ -575,15 +589,42 @@ static void render_edges(void)
     }
 }
 
+// Tracker mode: with no client, listen where the tracker wants to.
+static void tracker_tick(void)
+{
+    if (E.client || s_fe->kind != FE_KIND_IQ) {
+        return;
+    }
+    const uint32_t want = tracker_wanted_centre();
+    if (want == E.trk_centre) {
+        return;
+    }
+    E.trk_centre = want;
+    if (want) {
+        E.center = want;
+        relisten();
+    }
+}
+
 static void render_iq(void)
 {
     static int16_t in[2 * 256];
+    // No client and the tracker is listening: it gets the raw samples, and
+    // nothing is converted for the wire.
+    const bool to_tracker = !E.client && E.trk_centre != 0;
     for (int guard = 0; guard < 64; ++guard) {
         double rate = E.iq_rate;
         size_t n = s_fe->read_iq(in, 256, &rate);
         if (rate > 0 && fabs(rate - E.iq_rate) > E.iq_rate * 1e-5) {
             E.iq_rate = rate;
             fox_iqconv_set_rates(&E.conv, rate, E.rate);
+        }
+        if (to_tracker) {
+            tracker_push_iq(in, n, E.iq_rate, (uint32_t)((int64_t)E.center + s_fe->lo_offset_hz));
+            if (n < 256) {
+                break;
+            }
+            continue;
         }
         size_t off = 0;
         while (off < n) {
@@ -808,6 +849,7 @@ static void engine_task(void *arg)
         E.now = clock_now64(&E.clk);
         handle_msgs();
         if (s_status.frontend_ok) {
+            tracker_tick();
             if (s_fe->poll) {
                 s_fe->poll(E.now);
             }

@@ -14,6 +14,7 @@
 #include "net_usb.h"
 #include "rtltcp_server.h"
 #include "settings.h"
+#include "tracker.h"
 #include "ui_task.h"
 
 static const char *TAG = "main";
@@ -49,6 +50,10 @@ void app_main(void)
     // the AP runs even if its setting is off. Not saved.
     net_ap_force_on(!us.enabled);
     ESP_ERROR_CHECK(engine_start());
+    esp_err_t trk = tracker_start(); // after the engine: needs its front end
+    if (trk != ESP_OK && trk != ESP_ERR_NOT_SUPPORTED) {
+        ESP_LOGW(TAG, "tracker not started: %s", esp_err_to_name(trk));
+    }
     ESP_ERROR_CHECK(rtltcp_server_start(FOX_RTLTCP_DEFAULT_PORT));
     ESP_ERROR_CHECK(http_ui_start());
     ui_set_ready();
