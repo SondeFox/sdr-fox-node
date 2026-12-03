@@ -36,6 +36,7 @@
 #define BOARD_HAS_OLED 0
 #define BOARD_HAS_BUTTON 0
 #define BOARD_HAS_BATTERY 0
+#define BOARD_HAS_GNSS 0   // a GNSS receiver or a header for one (gnss.h)
 #define OLED_SDA -1
 #define OLED_SCL -1
 #define OLED_VEXT -1    // panel supply switch
@@ -134,6 +135,21 @@
 #define BAT_ADC_CHANNEL 0
 #define BAT_EN_PIN 2
 #define BAT_MULT_X1000 4900
+// GNSS: a header for a Quectel L76K module (not fitted on every board).
+// NMEA at the module's 9600 baud default into GPIO39; GPIO38 to the module;
+// supply switch on GPIO48, active low; WAKE on GPIO40 (high keeps it awake);
+// reset on GPIO42 (low for over 100 ms). PPS (GPIO41) is not used. Source:
+// the Meshtastic meshnology-w12 variant (hardware facts only).
+#undef BOARD_HAS_GNSS
+#define BOARD_HAS_GNSS 1
+#define GNSS_PIN_RX 39
+#define GNSS_PIN_TX 38
+#define GNSS_PIN_EN 48
+#define GNSS_EN_ACTIVE 0
+#define GNSS_PIN_WAKE 40
+#define GNSS_PIN_RESET 42
+#define GNSS_RESET_ACTIVE 0
+#define GNSS_BAUD 9600
 
 #elif defined(FOXNODE_BOARD_MESHNOLOGY_W16)
 // Meshnology W16: LR2021 module (schematic W16-LR2021-MOD-V0.1) on the W11

@@ -37,6 +37,44 @@ if(FOXNODE_LIBSONDE_DIR)
     list(APPEND EXTRA_COMPONENT_DIRS "${FOXNODE_LIBSONDE_DIR}")
 endif()
 
+# Optional, with tracker mode: SondeHub upload (main/sondehub.h) and the GPS
+# (main/gnss.h), through SondeFox's app library libsonde_app, which holds its
+# uploader and its NMEA parser. It lives beside libsonde in a SondeFox
+# checkout and is not in this repository either. Without it both are stubs.
+#   -DFOXNODE_SONDEHUB_NAME=...       the software_name sent to SondeHub.
+#                                     Without one the firmware does not upload.
+#   -DFOXNODE_SONDEHUB_VERSION=X.Y.Z  the software_version, for a source tree
+#                                     with no git. Otherwise it is found at
+#                                     every build (tools/sondehub_version.py):
+#                                     the tag of a tree that is exactly a
+#                                     release tag (vX.Y.Z) with clean SondeFox
+#                                     libraries; any other build has none and
+#                                     does not upload either.
+#   -DFOXNODE_SONDEHUB_TYPES=RS41,DFM the sonde types it may upload (default:
+#                                     all that SondeFox's uploader sends)
+#   -DFOXNODE_SONDEHUB_MOCK=host:port a build that uploads to a stand-in
+#                                     server over plain HTTP, never SondeHub
+set(FOXNODE_LIBSONDE_APP_DIR "")
+if(FOXNODE_LIBSONDE_DIR)
+    get_filename_component(foxnode_app "${FOXNODE_LIBSONDE_DIR}/../libsonde_app" ABSOLUTE)
+    if(EXISTS "${foxnode_app}/include/sonde_app/sondehub_queue.h")
+        set(FOXNODE_LIBSONDE_APP_DIR "${foxnode_app}")
+        list(APPEND EXTRA_COMPONENT_DIRS "${foxnode_app}")
+    endif()
+endif()
+if(FOXNODE_LIBSONDE_APP_DIR)
+    if(FOXNODE_SONDEHUB_MOCK)
+        message(STATUS "SondeHub upload: STAND-IN SERVER ${FOXNODE_SONDEHUB_MOCK} (test build, never SondeHub)")
+    else()
+        message(STATUS "SondeHub upload: libsonde_app at ${FOXNODE_LIBSONDE_APP_DIR}")
+        if(NOT FOXNODE_SONDEHUB_NAME)
+            message(STATUS "SondeHub upload: this build will NOT upload: no -DFOXNODE_SONDEHUB_NAME (docs/SONDEHUB.md)")
+        endif()
+    endif()
+else()
+    message(STATUS "SondeHub upload: off (no libsonde_app)")
+endif()
+
 # Explicit version: do not depend on `git describe` (fresh clones, tarballs).
 set(PROJECT_VER "0.1.0")
 

@@ -12,8 +12,32 @@
 
 #include "ui_button.h"
 
-typedef enum { UI_PG_HOME, UI_PG_WIFI, UI_PG_QR, UI_PG_USB, UI_PG_RADIO, UI_PG_NODE, UI_PG_COUNT } ui_page_t;
+typedef enum {
+    UI_PG_HOME,
+    UI_PG_WIFI,
+    UI_PG_QR,
+    UI_PG_USB,
+    UI_PG_RADIO,
+    UI_PG_NODE,
+    UI_PG_TRACKER, // only while m.has_tracker; last, so the tap counts to the others never change
+    UI_PG_COUNT
+} ui_page_t;
 typedef enum { UI_LINK_NONE = 0, UI_LINK_WIFI = 1, UI_LINK_USB = 2 } ui_link_t;
+
+// The TRACKER page: decoding on the node, its upload, and the GPS or clock.
+typedef enum { UI_TRK_OFF, UI_TRK_IDLE, UI_TRK_CLIENT, UI_TRK_DECODING, UI_TRK_REPLAY } ui_trk_t;
+typedef enum {
+    UI_UP_NONE,
+    UI_UP_OFF,
+    UI_UP_NO_CALLSIGN,
+    UI_UP_NO_CLOCK,
+    UI_UP_NO_UPLINK,
+    UI_UP_WAITING,
+    UI_UP_READY,
+    UI_UP_BLOCKED
+} ui_up_t;
+typedef enum { UI_GPS_NONE, UI_GPS_OFF, UI_GPS_NO_MODULE, UI_GPS_SEARCH, UI_GPS_FIX } ui_gps_t;
+typedef enum { UI_CLK_NONE, UI_CLK_SERVER, UI_CLK_GPS, UI_CLK_HAND } ui_clk_t;
 
 typedef struct { // rebuilt by the firmware every 500 ms
     // capabilities (fixed per boot)
@@ -59,6 +83,27 @@ typedef struct { // rebuilt by the firmware every 500 ms
     bool bat_charging; // from a charger that says so (T-Beam PMU); else inferred from > 4.2 V
     uint32_t uptime_s, heap_free, psram_free;
     const char *reset; // "power", "sw", "panic", "wdt", "brown", "deep", "other"
+    // tracker: decoding on the node (the TRACKER page)
+    bool has_tracker;      // this firmware decodes on this board (fixed per boot)
+    uint8_t trk_state;     // ui_trk_t
+    uint8_t trk_n_freqs;   // frequencies in its list
+    uint8_t trk_load_pct;  // decoder task, percent of its core
+    bool trk_overload;     // input is being dropped: more to decode than the core carries
+    bool trk_sonde;        // a sonde was heard: its serial, type, altitude and age are valid
+    uint32_t trk_freq_hz;  // the frequency (the first of the tune it is on)
+    uint32_t trk_frames;   // frames decoded
+    char trk_serial[16];   // the sonde heard last; may be empty (no serial yet)
+    const char *trk_type;  // "RS41", "DFM", "Horus v2", ...: static text
+    int32_t trk_alt_m;     // INT32_MIN: no altitude
+    uint32_t trk_age_s;    // seconds since it was heard
+    // ... its upload to SondeHub
+    uint8_t up_state;      // ui_up_t (UI_UP_NONE: not in this firmware)
+    uint16_t up_wait;      // frames waiting
+    uint32_t up_sent;      // frames uploaded
+    // ... and the GPS, or without one the clock
+    uint8_t gps_state;     // ui_gps_t (UI_GPS_NONE: no GPS on this board)
+    uint8_t gps_sats;
+    uint8_t clock_src;     // ui_clk_t
 } ui_model_t;
 
 typedef enum {
@@ -85,7 +130,7 @@ typedef struct {
 typedef struct {
     const char *state;  // "boot", "off", "page", "menu", "edit", "confirm", "newpass",
                         // "restart_prompt", "recovery", "applying", "note", "restarting"
-    const char *page;   // "home", "wifi", "qr", "usb", "radio", "node"
+    const char *page;   // "home", "wifi", "qr", "usb", "radio", "node", "tracker"
     const char *origin; // page a menu/edit/confirm was opened from
     const char *menu;   // "wifi", "usb", "radio", "node" or NULL
     int cursor;         // menu/confirm cursor, -1 if none

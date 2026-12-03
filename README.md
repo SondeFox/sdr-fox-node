@@ -48,7 +48,11 @@ a 433 MHz LR2021 board. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 A node with an LR2021 can also decode radiosondes itself while no rtl_tcp
 client is connected, with SondeFox's libsonde built in. See
 [docs/TRACKER.md](docs/TRACKER.md) for the build switch, the HTTP API and the
-measured limits.
+measured limits. It can upload what it decodes to SondeHub with SondeFox's own
+uploader, over a Wi-Fi network it joins for the purpose:
+[docs/SONDEHUB.md](docs/SONDEHUB.md). It has been tested against a stand-in
+server only, and a default build does not upload until a software name has
+been agreed with SondeHub.
 
 ## Quick start
 
@@ -168,8 +172,10 @@ a QR code to join the Wi-Fi, the radio and the battery, and change the
 links without a computer.
 
 - **Tap** (under half a second) goes to the next page: HOME → WI-FI → JOIN QR →
-  USB → RADIO → NODE.
-- **Hold** about a second and let go: it opens the menu for that page. Row 2
+  USB → RADIO → NODE → TRACKER (only on a node that decodes sondes by
+  itself; it shows the decoder, the last sonde, the upload and the GPS).
+- **Hold** about a second and let go: it opens the menu for that page (on
+  HOME and TRACKER, which have none, it turns the screen off). Row 2
   of the screen says what letting go will do before you do. In a menu a tap
   moves and a hold selects.
 - Wi-Fi on/off, channel and a **new random password** apply at once; the USB

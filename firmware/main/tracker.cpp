@@ -50,8 +50,11 @@ static constexpr size_t kPsramFrom = 512;
 
 static void *alloc(size_t n)
 {
+    // Small objects: internal RAM, and PSRAM rather than give up when that
+    // is momentarily used up (it is short on the boards with a display, and
+    // a burst of network traffic can take all of it).
     void *p = n >= kPsramFrom ? heap_caps_malloc_prefer(n, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT)
-                              : malloc(n);
+                              : heap_caps_malloc_prefer(n, 2, MALLOC_CAP_DEFAULT, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!p) {
         ESP_LOGE("tracker", "out of memory (%u bytes)", (unsigned)n);
         abort(); // no exceptions in this build; operator new must not return null
@@ -77,6 +80,21 @@ namespace {
 const char *TAG = "tracker";
 
 constexpr uint32_t kCfgVersion = 1;
+// The iMet and SRS-C50 lanes came to libsonde after the first tracker build:
+// the `afsk` setting exists only when the decoder linked in has them.
+#ifdef SONDE_DECODERS_AFSK
+constexpr bool kHaveAfsk = true;
+#else
+constexpr bool kHaveAfsk = false;
+#endif
+// The same for the amateur lanes (Horus Binary, RTTY) and the `horus` and
+// `rtty` settings.
+#ifdef SONDE_DECODERS_HORUS
+constexpr bool kHaveAmateur = true;
+#else
+constexpr bool kHaveAmateur = false;
+#endif
+constexpr uint8_t kAmateurAll = TRACKER_AMATEUR_HORUS | TRACKER_AMATEUR_RTTY;
 constexpr size_t kPushPairs = 2048;       // 8 ms at 250 kS/s per libsonde push
 constexpr size_t kMinPairs = 1024;        // wait for at least this much
 constexpr uint32_t kSettleMs = 40;        // dropped after every retune
@@ -131,12 +149,31 @@ Group s_groups[TRACKER_MAX_FREQS];
 uint8_t s_n_groups;
 uint8_t s_cur;                  // group the radio should be on
 Sonde s_sondes[TRACKER_MAX_SONDES];
+// The sonde heard last, for the display (tracker_status): kept beyond the
+// table's ten minutes, until the next one or tracker_clear. s_mu.
+struct Last {
+    bool have = false;
+    char serial[16] = {};
+    sonde_type type = SONDE_TYPE_UNKNOWN;
+    double alt = NAN;
+    int64_t seen_us = 0;
+} s_last;
 Stats s_st;
 TaskHandle_t s_task;
 int32_t s_lo_off;
 volatile uint32_t s_want_centre;
 volatile bool s_preempted;
+bool s_no_iq;                   // the front end gives no IQ: nothing here runs
+tracker_frame_sink_t volatile s_sink; // every decoded frame goes here too (tracker_set_frame_sink)
+void *volatile s_sink_user;
+bool s_replaying;               // decoder task: the frames being decoded come from a recording
 volatile bool s_clear_req;
+// Names for Horus v1/v2 payload numbers (tracker_set_horus_ids). The text is
+// kept for the contexts made later; the decoder task hands it to libsonde.
+char *s_ids;                    // s_mu
+size_t s_ids_len;               // s_mu
+volatile uint32_t s_ids_gen;
+int s_ids_count;                // s_mu: names libsonde took from it; -1: it refused the list
 
 // SPSC ring of int16 pairs: the engine writes, the decoder reads.
 int16_t *s_ring;
@@ -180,7 +217,7 @@ struct Replay {
     Group *g = nullptr;
 } s_rp;
 
-// CPU accounting between two status reads.
+// CPU accounting: the load over the last second or so (cpu_update, nap).
 struct CpuSnap {
     int64_t t_us = 0;
     uint32_t task = 0, idle0 = 0, idle1 = 0;
@@ -188,9 +225,21 @@ struct CpuSnap {
     uint64_t samples = 0;
     float task_cpu = 0, core0 = 0, core1 = 0, cyc_per_sample = 0;
 } s_cpu;
+void nap(TickType_t ticks);
 
 void lock() { xSemaphoreTake(s_mu, portMAX_DELAY); }
 void unlock() { xSemaphoreGive(s_mu); }
+
+bool is_amateur(sonde_type t)
+{
+#ifdef SONDE_DECODERS_HORUS
+    return t == SONDE_TYPE_HORUS_V1 || t == SONDE_TYPE_HORUS_V2 || t == SONDE_TYPE_HORUS_V3 ||
+           t == SONDE_TYPE_OPENSTRATOKIT;
+#else
+    (void)t;
+    return false;
+#endif
+}
 
 const char *type_name(sonde_type t)
 {
@@ -209,6 +258,17 @@ const char *type_name(sonde_type t)
     case SONDE_TYPE_MEISEI: return "Meisei";
     case SONDE_TYPE_MRZ: return "MRZ";
     case SONDE_TYPE_MTS01: return "MTS01";
+#ifdef SONDE_DECODERS_AFSK
+    case SONDE_TYPE_IMET: return "iMet";
+    case SONDE_TYPE_IMET1: return "iMet-1";
+    case SONDE_TYPE_SRSC50: return "SRS-C50";
+#endif
+#ifdef SONDE_DECODERS_HORUS
+    case SONDE_TYPE_HORUS_V1: return "Horus v1";
+    case SONDE_TYPE_HORUS_V2: return "Horus v2";
+    case SONDE_TYPE_HORUS_V3: return "Horus v3";
+    case SONDE_TYPE_OPENSTRATOKIT: return "RTTY";
+#endif
     default: return "?";
     }
 }
@@ -231,6 +291,7 @@ void defaults(tracker_config_t *c)
 bool valid(const tracker_config_t *c)
 {
     if (c->version != kCfgVersion || c->enabled > 1 || c->rs41 > 1 || c->others > 1 || c->core > 1 ||
+        c->afsk > (kHaveAfsk ? 1 : 0) || c->amateur > (kHaveAmateur ? kAmateurAll : 0) ||
         c->demod_96k > 1 || c->dc_notch > 1 || c->repeat > TRACKER_MAX_CHAINS ||
         c->n_freqs > TRACKER_MAX_FREQS) {
         return false;
@@ -261,8 +322,16 @@ void load(void)
     }
     tracker_config_t tmp;
     size_t len = sizeof(tmp);
-    if (nvs_get_blob(h, "trk", &tmp, &len) == ESP_OK && len == sizeof(tmp) && valid(&tmp)) {
-        s_cfg = tmp;
+    if (nvs_get_blob(h, "trk", &tmp, &len) == ESP_OK && len == sizeof(tmp)) {
+        if (!kHaveAfsk) {
+            tmp.afsk = 0; // saved by a firmware whose decoder had these lanes
+        }
+        if (!kHaveAmateur) {
+            tmp.amateur = 0;
+        }
+        if (valid(&tmp)) {
+            s_cfg = tmp;
+        }
     }
     nvs_close(h);
 }
@@ -326,7 +395,7 @@ void rebuild_groups(void)
     }
     s_n_groups = 0;
     s_cur = 0;
-    if (!s_cfg.enabled || s_cfg.n_freqs == 0 || !(s_cfg.rs41 || s_cfg.others)) {
+    if (!s_cfg.enabled || s_cfg.n_freqs == 0 || !(s_cfg.rs41 || s_cfg.others || s_cfg.afsk || s_cfg.amateur)) {
         s_want_centre = 0;
         return;
     }
@@ -370,11 +439,13 @@ void on_event(const sonde_event *e, void *user)
     lock();
     ++g->frames;
     ++s_st.frames;
-    // The serial goes into JSON as is: keep it to plain characters.
+    // The serial goes into JSON as is: keep it to plain characters (those of
+    // a sonde's serial, and of an amateur callsign).
     char serial[sizeof(s_sondes[0].serial)];
     snprintf(serial, sizeof(serial), "%s", t->serial);
     for (char *c = serial; *c; ++c) {
-        if (!((*c >= '0' && *c <= '9') || (*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') || *c == '-')) {
+        if (!((*c >= '0' && *c <= '9') || (*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') || *c == '-' ||
+              *c == '/' || *c == '_')) {
             *c = '_';
         }
     }
@@ -400,6 +471,26 @@ void on_event(const sonde_event *e, void *user)
         slot = unnamed;
         memcpy(slot->serial, serial, sizeof(serial)); // still empty, or its name at last
     }
+    const bool amateur = is_amateur(t->type);
+#ifdef SONDE_DECODERS_HORUS
+    if (amateur && t->payload_id >= 0 && t->payload_callsign[0]) {
+        // A Horus v1/v2 payload heard before the list named its number has a
+        // row under libsonde's placeholder: that row takes the name (or goes,
+        // when the name has a row already).
+        char was[sizeof(serial)];
+        snprintf(was, sizeof(was), "HORUSV%d-%d", t->type == SONDE_TYPE_HORUS_V1 ? 1 : 2, t->payload_id);
+        for (Sonde &s : s_sondes) {
+            if (s.used && &s != slot && !strcmp(s.serial, was)) {
+                if (slot) {
+                    s.used = false;
+                } else {
+                    slot = &s;
+                    memcpy(slot->serial, serial, sizeof(serial));
+                }
+            }
+        }
+    }
+#endif
     const bool fresh = !slot;
     if (!slot) {
         slot = spare;
@@ -408,7 +499,8 @@ void on_event(const sonde_event *e, void *user)
         memcpy(slot->serial, serial, sizeof(serial));
     }
     slot->type = t->type;
-    if (t->subtype[0]) {
+    // An amateur payload's subtype only repeats its type ("V2").
+    if (t->subtype[0] && !amateur) {
         snprintf(slot->subtype, sizeof(slot->subtype), "%s", t->subtype);
         for (char *c = slot->subtype; *c; ++c) {
             if (*c == '"' || *c == '\\' || (unsigned char)*c < 0x20) {
@@ -440,12 +532,78 @@ void on_event(const sonde_event *e, void *user)
     slot->confirmed = t->serial_confirmed != 0;
     slot->epoch_complete = t->position_epoch_complete != 0;
     const uint32_t nframes = slot->frames;
+    s_last.have = true;
+    memcpy(s_last.serial, slot->serial, sizeof(s_last.serial));
+    s_last.type = slot->type;
+    s_last.alt = slot->alt;
+    s_last.seen_us = now;
     unlock();
+    if (const tracker_frame_sink_t sink = s_sink) {
+        tracker_frame_t f = {};
+        f.sonde_utc_ms = t->timestamp_utc_ms;
+        f.rx_mono_us = now;
+        f.lat_deg = t->latitude_deg;
+        f.lon_deg = t->longitude_deg;
+        f.alt_m = t->altitude_meters;
+        f.speed_mps = t->speed_mps;
+        f.heading_deg = t->heading_deg;
+        f.climb_mps = t->climb_rate_mps;
+        f.temp_c = t->temperature_c;
+        f.rh_pct = t->humidity_pct;
+        f.press_hpa = t->pressure_hpa;
+        f.batt_v = t->battery_v;
+        f.freq_hz = hz;
+        f.frame_counter = t->frame_counter;
+        f.sats = t->sats;
+        f.type = (uint8_t)t->type;
+        f.flags = (uint8_t)((t->serial_confirmed ? TRACKER_FRAME_SERIAL_CONFIRMED : 0) |
+                            (t->position_epoch_complete ? TRACKER_FRAME_EPOCH_COMPLETE : 0) |
+                            (s_replaying ? TRACKER_FRAME_REPLAY : 0));
+        f.payload_id = -1;
+#ifdef SONDE_DECODERS_HORUS
+        if (amateur) {
+            f.flags |= TRACKER_FRAME_AMATEUR;
+            f.payload_id = t->payload_id;
+            f.baud_rate = t->baud_rate;
+            snprintf(f.payload_callsign, sizeof(f.payload_callsign), "%s", t->payload_callsign);
+            // The original whole or not at all: a cut one fails its checksum.
+            if (strlen(t->raw_frame_hex) < sizeof(f.raw_hex)) {
+                strcpy(f.raw_hex, t->raw_frame_hex);
+            }
+        }
+#endif
+        for (int i = 0; i < t->raw_channel_count; ++i) {
+            if (!strcmp(t->raw_channels[i].name, "burst_timer")) {
+                f.burst_timer = t->raw_channels[i].value;
+                f.flags |= TRACKER_FRAME_BURST_TIMER;
+            }
+        }
+        snprintf(f.serial, sizeof(f.serial), "%s", t->serial);
+        snprintf(f.subtype, sizeof(f.subtype), "%s", t->subtype);
+        sink(&f, s_sink_user);
+    }
     if (fresh || nframes % 30 == 0) {
         ESP_LOGI(TAG, "%s %s on %.3f MHz: frame %lu, alt %.0f m, %d sats (%lu frames)", type_name(t->type),
                  t->serial, t->frequency_hz / 1e6, (unsigned long)t->frame_counter, t->altitude_meters, t->sats,
                  (unsigned long)nframes);
     }
+}
+
+// The Horus payload names for one context. Decoder task, s_mu held.
+void apply_ids(sonde_context ctx)
+{
+#ifdef SONDE_DECODERS_HORUS
+    if (!(s_cfg.amateur & TRACKER_AMATEUR_HORUS)) {
+        return; // no Horus lane, nothing to name
+    }
+    const int n = sonde_set_horus_payload_ids(ctx, s_ids, s_ids_len);
+    s_ids_count = n;
+    if (n < 0) {
+        ESP_LOGW(TAG, "the Horus payload list was refused (%u bytes)", (unsigned)s_ids_len);
+    }
+#else
+    (void)ctx;
+#endif
 }
 
 sonde_context make_ctx(Group *g)
@@ -463,7 +621,18 @@ sonde_context make_ctx(Group *g)
         return nullptr;
     }
     sonde_set_event_callback(ctx, on_event, g);
-    sonde_set_decoders(ctx, s_cfg.rs41, s_cfg.others);
+    int others = s_cfg.others ? 1 : 0; // SONDE_DECODERS_FSK, by the value it always had
+#ifdef SONDE_DECODERS_AFSK
+    others |= s_cfg.afsk ? SONDE_DECODERS_AFSK : 0;
+#endif
+#ifdef SONDE_DECODERS_HORUS
+    others |= (s_cfg.amateur & TRACKER_AMATEUR_HORUS ? SONDE_DECODERS_HORUS : 0) |
+              (s_cfg.amateur & TRACKER_AMATEUR_RTTY ? SONDE_DECODERS_RTTY : 0);
+#endif
+    sonde_set_decoders(ctx, s_cfg.rs41, others);
+    lock();
+    apply_ids(ctx);
+    unlock();
     sonde_set_channel_bandwidth(ctx, s_cfg.bw_hz);
     sonde_set_demod_rate(ctx, s_cfg.demod_96k ? 96000.0 : 0.0);
     sonde_set_iq_dc_notch(ctx, s_cfg.dc_notch);
@@ -482,28 +651,23 @@ uint32_t ring_avail(void)
     return __atomic_load_n(&s_head, __ATOMIC_ACQUIRE) - s_tail;
 }
 
-size_t ring_read(int16_t *out, size_t max_pairs)
-{
-    const uint32_t head = __atomic_load_n(&s_head, __ATOMIC_ACQUIRE);
-    const uint32_t tail = s_tail;
-    size_t n = head - tail;
-    if (n > max_pairs) {
-        n = max_pairs;
-    }
-    const uint32_t mask = s_ring_pairs - 1;
-    const uint32_t at = tail & mask;
-    const size_t first = n < s_ring_pairs - at ? n : s_ring_pairs - at;
-    memcpy(out, s_ring + 2 * at, first * 4);
-    memcpy(out + 2 * first, s_ring, (n - first) * 4);
-    __atomic_store_n(&s_tail, tail + (uint32_t)n, __ATOMIC_RELEASE);
-    return n;
-}
-
 // ------------------------------------------------------------------ task
 
 bool spawn(uint8_t core);
 uint32_t task_runtime(TaskHandle_t t);
 sonde_context make_ctx(Group *g);
+
+// The recording: megabytes of PSRAM that the uploader, TLS and the next
+// recording want back as soon as the replay is over. Called by the decoder
+// task while `run` is still set; the pointer is taken out of the struct
+// first, because the control side frees what it finds there once `run` is off.
+void replay_release(Replay &r)
+{
+    uint8_t *const data = r.data;
+    r.data = nullptr;
+    r.len = 0;
+    heap_caps_free(data);
+}
 
 // One block of the recording through the decoder. Returns false when there
 // is nothing to do right now (finished).
@@ -533,6 +697,8 @@ void replay_step(int16_t *buf)
             r.g->ctx = make_ctx(r.g);
         }
         if (!r.g || !r.g->ctx || total == 0) {
+            r.g = nullptr;
+            replay_release(r);
             r.no_group = true;
             r.have_result = true;
             r.run = false;
@@ -556,7 +722,9 @@ void replay_step(int16_t *buf)
         }
     }
     const uint32_t c0 = esp_cpu_get_cycle_count();
+    s_replaying = true; // its frames are marked: a recording is never live telemetry
     sonde_push_iq(r.g->ctx, buf, n, (double)r.rate, (double)r.lo);
+    s_replaying = false;
     const uint32_t dc = esp_cpu_get_cycle_count() - c0;
     r.cyc += dc;
     const uint32_t us = dc / (uint32_t)CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ;
@@ -574,6 +742,15 @@ void replay_step(int16_t *buf)
     r.wall_us = esp_timer_get_time() - r.t0;
     r.cpu_us = task_runtime(nullptr) - r.cpu0;
     if (done) {
+        // The context has the recording's sonde in it (calibration, serial
+        // under assembly, trusted identity): live frames must not start from
+        // that. A fresh one is made when the radio's samples come back.
+        lock();
+        sonde_context_destroy(r.g->ctx);
+        r.g->ctx = nullptr;
+        unlock();
+        r.g = nullptr;
+        replay_release(r);
         r.have_result = true;
         r.run = false;
         ESP_LOGI(TAG, "replay done: %.1f s of signal, %lu frames, %.2f s of CPU (%.1fx real time)",
@@ -586,25 +763,21 @@ void replay_step(int16_t *buf)
         wait = r.t0 + (int64_t)((double)r.samples / r.rate * 1e6) - esp_timer_get_time();
     }
     if (wait > 1000) {
-        vTaskDelay(pdMS_TO_TICKS(wait / 1000));
+        nap(pdMS_TO_TICKS(wait / 1000));
     } else if ((r.samples / kPushPairs) % 16 == 0) {
-        vTaskDelay(1); // flat out, or paced and behind: let the tasks below run (idle watchdog)
+        nap(1); // flat out, or paced and behind: let the tasks below run (idle watchdog)
     }
 }
 
 void decode_task(void *arg)
 {
     (void)arg;
-    int16_t *buf = static_cast<int16_t *>(heap_caps_malloc(kPushPairs * 4, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-    uint32_t seen_gen = 0, seen_epoch = 0;
+    uint32_t seen_gen = 0, seen_epoch = 0, seen_ids = s_ids_gen;
     uint32_t lo = 0;
     Group *g = nullptr;
     int64_t group_since = 0;
+    s_cpu.t_us = 0; // a new task (start, or a change of core): the load figures start over
     for (;;) {
-        if (!buf) {
-            vTaskDelay(pdMS_TO_TICKS(1000));
-            continue;
-        }
         if (s_cfg_gen != seen_gen || s_clear_req) {
             lock();
             if (s_cfg_gen != seen_gen) {
@@ -620,7 +793,6 @@ void decode_task(void *arg)
                     // (now empty) groups from here.
                     s_cfg_gen = s_cfg_gen + 1; // the new task builds them again
                     unlock();
-                    heap_caps_free(buf);
                     spawn(core);
                     vTaskDeleteWithCaps(nullptr);
                 }
@@ -628,8 +800,13 @@ void decode_task(void *arg)
             if (s_clear_req) {
                 s_clear_req = false;
                 memset(s_sondes, 0, sizeof(s_sondes));
+                s_last = Last();
                 s_st = Stats();
                 s_rp.started = false; // its frame count started from the old counters
+                if (!s_rp.run) {
+                    s_rp.have_result = false; // and a finished replay's result goes with them
+                    s_rp.no_group = false;
+                }
                 for (Group &gr : s_groups) {
                     gr.frames = 0;
                 }
@@ -637,15 +814,49 @@ void decode_task(void *arg)
             unlock();
             s_w_force = true;
         }
+        if (s_ids_gen != seen_ids) {
+            // A new list of Horus payload names: every context there is gets
+            // it (those made later take it in make_ctx).
+            lock();
+            seen_ids = s_ids_gen;
+            for (Group &gr : s_groups) {
+                if (gr.ctx) {
+                    apply_ids(gr.ctx);
+                }
+            }
+            unlock();
+        }
         if (s_rp.run) {
-            replay_step(buf);
+            // A recording is converted block by block into a buffer of its
+            // own, made at the first replay (the radio's samples need none:
+            // they are decoded where they lie in the ring).
+            // (From internal RAM while the replay lasts, as the radio's own
+            // buffer is: the benchmark figures stay comparable.)
+            static int16_t *rbuf;
+            if (!rbuf) {
+                rbuf = static_cast<int16_t *>(
+                    heap_caps_malloc_prefer(kPushPairs * 4, 2, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT));
+            }
+            if (!rbuf) {
+                ESP_LOGE(TAG, "no memory to decode a recording");
+                replay_release(s_rp);
+                s_rp.no_group = true; // shown as "not decoded"
+                s_rp.have_result = true;
+                s_rp.run = false;
+                continue;
+            }
+            replay_step(rbuf);
+            if (!s_rp.run) {
+                heap_caps_free(rbuf);
+                rbuf = nullptr;
+            }
             s_tail = __atomic_load_n(&s_head, __ATOMIC_ACQUIRE);
             seen_epoch = s_epoch - 1; // pick the radio's frequency up again afterwards
             continue;
         }
         if (s_n_groups == 0 || s_preempted) {
             s_tail = __atomic_load_n(&s_head, __ATOMIC_ACQUIRE); // nothing to decode: stay empty
-            vTaskDelay(pdMS_TO_TICKS(20));
+            nap(pdMS_TO_TICKS(20));
             continue;
         }
         const int64_t now = esp_timer_get_time();
@@ -681,27 +892,39 @@ void decode_task(void *arg)
             s_st.ring_peak = avail;
         }
         if (avail < kMinPairs) {
-            vTaskDelay(pdMS_TO_TICKS(4));
+            nap(pdMS_TO_TICKS(4));
             continue;
         }
-        const size_t n = ring_read(buf, kPushPairs);
-        if (!g) {
-            continue; // samples of a frequency no group claims (config changed under way)
+        // The samples are decoded where they lie: the writer never
+        // overwrites what has not been read, and the tail moves on only when
+        // the decoder is through with them. Up to the ring's end at most; the
+        // rest follows in the next round.
+        const uint32_t tail = s_tail;
+        const uint32_t at = tail & (s_ring_pairs - 1);
+        size_t n = avail < kPushPairs ? avail : kPushPairs;
+        if (n > s_ring_pairs - at) {
+            n = s_ring_pairs - at;
         }
-        if (!g->ctx) {
+        if (g && !g->ctx) {
             g->ctx = make_ctx(g);
             if (!g->ctx) {
                 ESP_LOGE(TAG, "no memory for a decoder context");
                 vTaskDelay(pdMS_TO_TICKS(1000));
-                continue;
             }
+        }
+        if (!g || !g->ctx) {
+            // Samples of a frequency no group claims (config changed under
+            // way), or nothing to decode them with: gone.
+            __atomic_store_n(&s_tail, tail + (uint32_t)n, __ATOMIC_RELEASE);
+            continue;
         }
         // A fixed nominal rate: libsonde rebuilds its filters (and restarts
         // its chains) whenever the rate changes, and the front end's measured
         // rate wanders by a few ppm.
         const double rate = round(s_rate / 1000.0) * 1000.0;
         const uint32_t c0 = esp_cpu_get_cycle_count();
-        sonde_push_iq(g->ctx, buf, n, rate, (double)lo);
+        sonde_push_iq(g->ctx, s_ring + 2 * at, n, rate, (double)lo);
+        __atomic_store_n(&s_tail, tail + (uint32_t)n, __ATOMIC_RELEASE);
         const uint32_t dc = esp_cpu_get_cycle_count() - c0;
         const uint32_t us = dc / (uint32_t)CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ;
         ++s_st.pushes;
@@ -715,7 +938,7 @@ void decode_task(void *arg)
         // below it on this core (display and button, the idle task and its
         // watchdog) would never run: give them a tick now and then.
         if (s_st.pushes % 16 == 0) {
-            vTaskDelay(1);
+            nap(1);
         }
     }
 }
@@ -761,6 +984,21 @@ void cpu_update(void)
     s_cpu.samples = sm;
 }
 
+// The decoder task's sleep. It also keeps the load figures: taken by the task
+// itself once a second they cover the last second whoever reads the status
+// and however rarely (the run-time counters are 32 bits of microseconds and
+// wrap after 71 minutes), and right after a sleep the task's own counter is
+// exact, FreeRTOS having added the last slice when it switched the task out.
+void nap(TickType_t ticks)
+{
+    vTaskDelay(ticks);
+    if (esp_timer_get_time() - s_cpu.t_us >= 1000000) {
+        lock();
+        cpu_update();
+        unlock();
+    }
+}
+
 // Appending printf that never overruns and keeps the string terminated.
 struct Out {
     char *p;
@@ -793,6 +1031,34 @@ struct Out {
 // ------------------------------------------------------------- public API
 
 extern "C" bool tracker_built(void) { return true; }
+extern "C" bool tracker_has_afsk(void) { return kHaveAfsk; }
+extern "C" bool tracker_has_amateur(void) { return kHaveAmateur; }
+
+extern "C" esp_err_t tracker_set_horus_ids(const char *text, size_t len)
+{
+    if (!s_mu) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    char *copy = nullptr;
+    if (text && len) {
+        copy = static_cast<char *>(heap_caps_malloc_prefer(len, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT));
+        if (!copy) {
+            return ESP_ERR_NO_MEM;
+        }
+        memcpy(copy, text, len);
+    } else {
+        len = 0;
+    }
+    lock();
+    char *const old = s_ids;
+    s_ids = copy;
+    s_ids_len = len;
+    s_ids_count = 0; // until a decoder has read it
+    s_ids_gen = s_ids_gen + 1;
+    unlock();
+    heap_caps_free(old);
+    return ESP_OK;
+}
 
 extern "C" esp_err_t tracker_start(void)
 {
@@ -801,6 +1067,7 @@ extern "C" esp_err_t tracker_start(void)
     const frontend_t *fe = engine_frontend();
     if (!fe || fe->kind != FE_KIND_IQ) {
         ESP_LOGI(TAG, "this front end gives no IQ: tracker mode needs one (LR2021)");
+        s_no_iq = true;
         return ESP_ERR_NOT_SUPPORTED;
     }
     s_lo_off = fe->lo_offset_hz;
@@ -821,6 +1088,28 @@ extern "C" esp_err_t tracker_start(void)
 }
 
 extern "C" uint32_t tracker_wanted_centre(void) { return s_ring && !s_rp.run ? s_want_centre : 0; }
+
+// PSRAM a replay's decoders may still have to take (libsonde allocates as it
+// goes and cannot fail gracefully): per chain about 200 KB, 30 KB more with
+// the Horus lane, 250 KB more with the RTTY lane (its second of history).
+extern "C" size_t tracker_replay_reserve(void)
+{
+    if (!s_mu) {
+        return 0;
+    }
+    lock();
+    size_t chains = s_cfg.repeat > 1 ? s_cfg.repeat : s_cfg.n_freqs;
+    const uint8_t am = s_cfg.amateur;
+    unlock();
+    if (chains > TRACKER_MAX_CHAINS) {
+        chains = TRACKER_MAX_CHAINS;
+    }
+    if (chains < 1) {
+        chains = 1;
+    }
+    return chains * (200u + (am & TRACKER_AMATEUR_HORUS ? 30u : 0u) + (am & TRACKER_AMATEUR_RTTY ? 250u : 0u)) * 1024u +
+           128u * 1024u;
+}
 
 extern "C" void tracker_replay_stop(void)
 {
@@ -863,6 +1152,13 @@ extern "C" esp_err_t tracker_replay(void *data, size_t len, int fmt, uint32_t ra
     return ESP_OK;
 }
 
+extern "C" void tracker_set_frame_sink(tracker_frame_sink_t sink, void *user)
+{
+    s_sink = nullptr;
+    s_sink_user = user;
+    s_sink = sink;
+}
+
 extern "C" void tracker_set_preempted(bool preempted)
 {
     s_preempted = preempted;
@@ -883,6 +1179,7 @@ extern "C" void tracker_push_iq(const int16_t *iq, size_t pairs, double rate_hz,
         s_w_force = false;
         s_w_lo = lo_hz;
         s_w_settle = (uint32_t)(rate_hz * kSettleMs / 1000.0);
+        s_w_shedding = false; // the reader drops everything unread at a flush
         s_epoch_lo = lo_hz;
         s_flush_to = head;
         __atomic_store_n(&s_epoch, s_epoch + 1, __ATOMIC_RELEASE);
@@ -950,6 +1247,7 @@ extern "C" esp_err_t tracker_edit(tracker_config_t *c, const char *key, const ch
         uint32_t max;
     } const bytes[] = {
         {"enabled", &c->enabled, 1}, {"rs41", &c->rs41, 1},         {"others", &c->others, 1},
+        {"afsk", &c->afsk, kHaveAfsk ? 1u : 0u},
         {"core", &c->core, 1},       {"demod_96k", &c->demod_96k, 1}, {"dc_notch", &c->dc_notch, 1},
         {"repeat", &c->repeat, TRACKER_MAX_CHAINS},
     };
@@ -961,6 +1259,14 @@ extern "C" esp_err_t tracker_edit(tracker_config_t *c, const char *key, const ch
             *b.field = (uint8_t)x;
             return ESP_OK;
         }
+    }
+    if (!strcmp(key, "horus") || !strcmp(key, "rtty")) {
+        if (!parse_u32(value, 0, kHaveAmateur ? 1u : 0u, &x)) {
+            return ESP_ERR_INVALID_ARG;
+        }
+        const uint8_t bit = key[0] == 'h' ? TRACKER_AMATEUR_HORUS : TRACKER_AMATEUR_RTTY;
+        c->amateur = (uint8_t)(x ? c->amateur | bit : c->amateur & ~bit);
+        return ESP_OK;
     }
     if (!strcmp(key, "dwell_ms")) {
         if (!parse_u32(value, 300, 60000, &x)) return ESP_ERR_INVALID_ARG;
@@ -1019,23 +1325,73 @@ extern "C" esp_err_t tracker_commit(const tracker_config_t *c)
 
 extern "C" void tracker_clear(void) { s_clear_req = true; }
 
+extern "C" void tracker_status(tracker_status_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->type = "";
+    out->alt_m = NAN;
+    if (!s_mu || !s_task) {
+        return;
+    }
+    lock();
+    // Read under the lock: a frame is stamped before its handler takes it,
+    // so nothing stored is later than this.
+    const int64_t now = esp_timer_get_time();
+    out->running = true;
+    out->state = s_rp.run ? TRACKER_ST_REPLAY
+                 : !s_cfg.enabled ? TRACKER_ST_OFF
+                 : s_n_groups == 0 ? TRACKER_ST_IDLE
+                 : s_preempted ? TRACKER_ST_CLIENT
+                               : TRACKER_ST_DECODING;
+    out->n_freqs = s_cfg.n_freqs;
+    // The writer's flag is up only while the ring drains, a fraction of an
+    // overload: held here for ten seconds past the last overrun, as the web
+    // page does.
+    static uint32_t seen_overruns;
+    static int64_t over_us;
+    const uint32_t ov = s_st.overruns;
+    if (ov < seen_overruns) {
+        over_us = 0; // the counters were zeroed
+    } else if (ov != seen_overruns || s_w_shedding) {
+        over_us = now;
+    }
+    seen_overruns = ov;
+    out->overload = over_us && now - over_us < 10000000 && !s_preempted && s_n_groups && !s_rp.run;
+    out->load = s_cpu.task_cpu;
+    out->freq_hz = s_n_groups ? s_groups[s_cur < s_n_groups ? s_cur : 0].f[0] : 0;
+    out->frames = s_st.frames;
+    if (s_last.have) {
+        out->have_sonde = true;
+        memcpy(out->serial, s_last.serial, sizeof(out->serial));
+        out->serial[sizeof(out->serial) - 1] = 0;
+        out->type = type_name(s_last.type);
+        out->alt_m = s_last.alt;
+        out->age_s = (uint32_t)((now - s_last.seen_us) / 1000000);
+    }
+    unlock();
+}
+
 extern "C" size_t tracker_json(char *out, size_t cap)
 {
     Out o = {out, cap, 0};
     if (cap) {
         out[0] = 0;
     }
-    if (!s_mu) {
-        o.add("{\"built\":true,\"running\":false}");
+    if (!s_mu || !s_task) {
+        // Not started (boot order), no IQ front end, or no memory for the ring or the task.
+        o.add("{\"built\":true,\"running\":false,\"no_iq\":%s}", s_no_iq ? "true" : "false");
         return o.len;
     }
     const int64_t now = esp_timer_get_time();
     lock();
-    cpu_update();
     const char *state = !s_cfg.enabled ? "off" : s_n_groups == 0 ? "idle" : s_preempted ? "sdr-client" : "decoding";
-    o.add("{\"built\":true,\"running\":true,\"state\":\"%s\",\"enabled\":%d,\"rs41\":%d,\"others\":%d,\"core\":%d,"
+    o.add("{\"built\":true,\"running\":true,\"state\":\"%s\",\"enabled\":%d,\"rs41\":%d,\"others\":%d,"
+          "\"afsk\":%d,\"has_afsk\":%s,\"horus\":%d,\"rtty\":%d,\"has_amateur\":%s,\"horus_ids\":%d,\"core\":%d,"
           "\"demod_96k\":%d,\"dc_notch\":%d,\"repeat\":%d,\"dwell_ms\":%u,\"bw_hz\":%lu,\"span_hz\":%lu,\"freqs\":[",
-          state, s_cfg.enabled, s_cfg.rs41, s_cfg.others, s_cfg.core, s_cfg.demod_96k, s_cfg.dc_notch, s_cfg.repeat,
+          state, s_cfg.enabled, s_cfg.rs41, s_cfg.others, s_cfg.afsk, kHaveAfsk ? "true" : "false",
+          s_cfg.amateur & TRACKER_AMATEUR_HORUS ? 1 : 0, s_cfg.amateur & TRACKER_AMATEUR_RTTY ? 1 : 0,
+          kHaveAmateur ? "true" : "false", s_ids_count, s_cfg.core,
+          s_cfg.demod_96k, s_cfg.dc_notch, s_cfg.repeat,
           s_cfg.dwell_ms, (unsigned long)s_cfg.bw_hz, (unsigned long)s_cfg.span_hz);
     for (unsigned i = 0; i < s_cfg.n_freqs; ++i) {
         o.add("%s%lu", i ? "," : "", (unsigned long)s_cfg.freqs[i]);
@@ -1051,14 +1407,19 @@ extern "C" size_t tracker_json(char *out, size_t cap)
             o.add("%s{\"hz\":%lu", k ? "," : "", (unsigned long)g.f[k]);
             if (k < nc) {
                 o.add(",\"locked\":%s,\"frames\":%llu,\"since_valid_s\":%.1f", ch[k].ever_locked ? "true" : "false",
-                      (unsigned long long)ch[k].frames_decoded, ch[k].seconds_since_valid);
+                      (unsigned long long)ch[k].frames_decoded,
+                      isfinite(ch[k].seconds_since_valid) ? ch[k].seconds_since_valid : 0.0);
             }
             o.add("}");
         }
         o.add("]}");
     }
     const uint32_t stack_free = s_task ? (uint32_t)uxTaskGetStackHighWaterMark(s_task) : 0;
-    o.add("],\"stats\":{\"frames\":%lu,\"pushes\":%lu,\"samples\":%llu,\"dropped_samples\":%llu,\"overruns\":%lu,"
+    // The writer's flag is only looked at again by the next push: it means
+    // nothing while no input arrives (client, tracker off, replay).
+    const bool shedding = s_w_shedding && !s_preempted && s_n_groups && !s_rp.run;
+    o.add("],\"stats\":{\"rate_hz\":%.0f,\"shedding\":%s,", (double)s_rate, shedding ? "true" : "false");
+    o.add("\"frames\":%lu,\"pushes\":%lu,\"samples\":%llu,\"dropped_samples\":%llu,\"overruns\":%lu,"
           "\"settle_samples\":%llu,\"retunes\":%lu,\"hops\":%lu,\"push_us_max\":%lu,\"cycles_per_sample\":%.1f,"
           "\"task_cpu\":%.3f,\"core0_load\":%.3f,\"core1_load\":%.3f,\"ring_pairs\":%lu,\"ring_fill\":%lu,"
           "\"ring_peak\":%lu,\"stack_free\":%lu,\"heap_internal\":%u,\"heap_internal_min\":%u,\"heap_psram\":%u},"
@@ -1072,9 +1433,10 @@ extern "C" size_t tracker_json(char *out, size_t cap)
           (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
           (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 #ifdef SONDE_STAGE_PROFILE
-    o.add("\"stage_cycles\":[%llu,%llu,%llu,%llu,%llu],", (unsigned long long)sonde_prof[0],
+    // 0 mixer and CIC, 1 FIR, 2 discriminator, 3 matched-filter lanes, 4 audio lanes, 5 Horus, 6 RTTY.
+    o.add("\"stage_cycles\":[%llu,%llu,%llu,%llu,%llu,%llu,%llu],", (unsigned long long)sonde_prof[0],
           (unsigned long long)sonde_prof[1], (unsigned long long)sonde_prof[2], (unsigned long long)sonde_prof[3],
-          (unsigned long long)sonde_prof[4]);
+          (unsigned long long)sonde_prof[4], (unsigned long long)sonde_prof[5], (unsigned long long)sonde_prof[6]);
 #endif
     {
         const Replay &r = s_rp;

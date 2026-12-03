@@ -1,0 +1,9 @@
+|TRACKER    WU     79%|
+|tap:next hold:scr off|
+|decoding a recording |
+|87 frames     load 8%|
+|4FSKTEST-V2  Horus v2|
+|31520 m     2 min ago|
+|upload: error, retry |
+|GPS searching        |
+@ inv=0:11 big=- qr=0 on=1 dim=0

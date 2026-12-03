@@ -33,8 +33,9 @@ What has been checked, how, and what has not.
 | USB link from an iPhone/iPad | — | **not yet tested** |
 | Reflash with no buttons | `POST /api/usb-serial`, then esptool | **works**: port in ~3 s, back on NCM ~2 s after flashing (19 s in all) |
 | USB suspend, unplug on battery, host stops reading | — | **not yet tested**; TX fails fast by design (see ARCHITECTURE) |
-| On-device UI logic (host) | `make -C host test`: classifier boundaries, settings rules (32 link-rule cases, v6→v7 migration), 51 golden screens, raster/QR placement, fuzz, every gesture sequence to depth 8 on 5 models, 5000-timeline monkey | all pass; `make soak` (100k timelines) passes |
-| On-device UI on the W12 | `/api/ui`, `/api/screen`, `/api/ui/press`, `tools/ui_probe.py` (section below) | **works**: all pages, menus, live Wi-Fi changes, link-rule refusals, Recovery |
+| On-device UI logic (host) | `make -C host test`: classifier boundaries, settings rules (32 link-rule cases, v6→v7 migration), 65 golden screens (7 pages), raster/QR placement, fuzz, every gesture sequence to depth 8 on 6 models, 5000-timeline monkey | all pass; `make soak` (100k timelines) passes |
+| On-device UI on the W12 | `/api/ui`, `/api/screen`, `/api/ui/press`, `tools/ui_probe.py` (section below) | **works**: the six pages HOME to NODE, menus, live Wi-Fi changes, link-rule refusals, Recovery |
+| TRACKER page on the W12 | `/api/ui` rows after `ev=home` and taps (2026-12-02) | **works** for: tracker off, decoding with nothing heard, a replayed Horus recording, two frequencies, hold = screen off. Not looked at on the panel itself; upload, GPS-fix and overload rows only in host tests |
 | UI isolation from core 1 | 60 s USB stream while walking pages and holding (row 1 at 20 Hz) | **0 LR2021 losses, 0 drops, 249,947 S/s, 0 I2C errors** |
 | JOIN QR from the panel's own frame | zxing-cpp on `/api/screen` | decodes `WIFI:T:WPA;S:SDRFOX-xxxx;P:sondefox;;` |
 | Adversarial review of the UI feature | 4 lenses (real time, lockout, state machine, web), each finding re-checked by a skeptic | 28 findings, 26 upheld (2 high, 4 medium, 20 low), all fixed; portable fixes re-verified independently |

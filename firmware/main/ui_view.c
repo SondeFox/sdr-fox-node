@@ -755,6 +755,175 @@ static void page_node(const ui_t *u, ui_screen_t *s)
     }
 }
 
+// ---- TRACKER (§6.8): read-only, so every text here must fit by itself.
+
+// A count in at most max (>= 4) characters: exact while it fits, then whole
+// thousands ("12k"), millions ("12M") and billions ("4G"), rounded down.
+static void count(char *b, size_t cap, uint32_t n, int max)
+{
+    static const char UNIT[3] = {'k', 'M', 'G'};
+    if (snprintf(b, cap, "%lu", (unsigned long)n) <= max) {
+        return;
+    }
+    for (int i = 0; i < 3; ++i) {
+        n /= 1000u;
+        if (snprintf(b, cap, "%lu%c", (unsigned long)n, UNIT[i]) <= max) {
+            return;
+        }
+    }
+}
+
+// "7 s ago" under 100 s, "12 min ago" under 100 min, then hours; 10 characters
+// at most (">999 h ago": 1000 hours or more, six weeks).
+static void age(char *b, size_t cap, uint32_t s)
+{
+    if (s < 100u) {
+        snprintf(b, cap, "%lu s ago", (unsigned long)s);
+    } else if (s < 100u * 60u) {
+        snprintf(b, cap, "%lu min ago", (unsigned long)(s / 60u));
+    } else if (s < 1000u * 3600u) {
+        snprintf(b, cap, "%lu h ago", (unsigned long)(s / 3600u));
+    } else {
+        snprintf(b, cap, ">999 h ago");
+    }
+}
+
+// "12345 m"; 8 characters at most. Empty without an altitude (INT32_MIN).
+static void altitude(char *b, size_t cap, int32_t m)
+{
+    if (m == INT32_MIN) {
+        b[0] = '\0';
+    } else if (m > 99999) {
+        snprintf(b, cap, ">99999 m");
+    } else if (m < -9999) {
+        snprintf(b, cap, "<-9999 m");
+    } else {
+        snprintf(b, cap, "%ld m", (long)m);
+    }
+}
+
+static void page_tracker(const ui_t *u, ui_screen_t *s)
+{
+    const ui_model_t *m = &u->m;
+    header(u, s, "TRACKER");
+    line(s, 1, "tap:next hold:scr off");
+    char a[32], b[24], n[16];
+    bool off = false;
+    switch (m->trk_state) {
+    case UI_TRK_IDLE:
+        line(s, 2, "on: nothing to decode");
+        break;
+    case UI_TRK_CLIENT:
+        line(s, 2, "paused: SDR client");
+        break;
+    case UI_TRK_REPLAY:
+        line(s, 2, "decoding a recording");
+        break;
+    case UI_TRK_DECODING:
+        if (m->trk_n_freqs > 1) {
+            snprintf(b, sizeof(b), "%u freqs", m->trk_n_freqs);
+        } else {
+            mhz(b, sizeof(b), m->trk_freq_hz);
+        }
+        pair(s, 2, 0, 21, "decoding", b);
+        break;
+    default: // UI_TRK_OFF
+        line(s, 2, "off (set on web page)");
+        off = true;
+        break;
+    }
+    if (!off) { // rows 3-5: what it decodes; nothing while it is off
+        if (m->trk_overload) {
+            line(s, 3, "OVERLOAD: input lost");
+            inv_row(s, 3);
+        } else {
+            // 12 + 1 + 8 columns: "99999 frames", and "load100%" closes up.
+            count(n, sizeof(n), m->trk_frames, 5);
+            snprintf(a, sizeof(a), "%s frame%s", n, m->trk_frames == 1 ? "" : "s");
+            snprintf(b, sizeof(b), "load%s%u%%", m->trk_load_pct < 100 ? " " : "", m->trk_load_pct);
+            pair(s, 3, 0, 21, a, b);
+        }
+        if (!m->trk_sonde) {
+            line(s, 4, "no sonde heard yet");
+        } else {
+            snprintf(a, sizeof(a), "%.15s", m->trk_serial[0] ? m->trk_serial : "no serial yet");
+            snprintf(b, sizeof(b), "%.10s", ui_p_s(m->trk_type));
+            // The name whole, and what is left for the type (5 columns at
+            // least): the type is the part one can do without.
+            const int room = 21 - 1 - (int)strlen(a);
+            if ((int)strlen(b) > room) {
+                b[room - 1] = '~';
+                b[room] = 0;
+            }
+            pair(s, 4, 0, 21, a, b);
+            altitude(a, sizeof(a), m->trk_alt_m);
+            age(b, sizeof(b), m->trk_age_s);
+            pair(s, 5, 0, 21, a, b);
+        }
+    }
+    switch (m->up_state) { // row 6: the upload to SondeHub
+    case UI_UP_OFF:
+        line(s, 6, "upload off");
+        break;
+    case UI_UP_NO_CALLSIGN:
+        line(s, 6, "upload: no callsign");
+        break;
+    case UI_UP_NO_CLOCK:
+        line(s, 6, "upload: no clock");
+        break;
+    case UI_UP_NO_UPLINK:
+        line(s, 6, "upload: no uplink");
+        break;
+    case UI_UP_WAITING:
+        line(s, 6, "upload: error, retry");
+        break;
+    case UI_UP_BLOCKED:
+        line(s, 6, "upload: not in build");
+        break;
+    case UI_UP_READY:
+        // "uploaded 9999" + 1 + "wait 99"; with 100 or more waiting only
+        // "sent" fits ("sent 9999 wait 65535").
+        snprintf(b, sizeof(b), "wait %u", m->up_wait);
+        count(n, sizeof(n), m->up_sent, 4);
+        snprintf(a, sizeof(a), "%s %s", m->up_wait < 100 ? "uploaded" : "sent", n);
+        pair(s, 6, 0, 21, a, b);
+        break;
+    default: // UI_UP_NONE: no upload in this firmware
+        break;
+    }
+    switch (m->gps_state) { // row 7: the GPS, or without one the clock
+    case UI_GPS_OFF:
+        line(s, 7, "GPS off");
+        break;
+    case UI_GPS_NO_MODULE:
+        line(s, 7, "GPS: no module");
+        break;
+    case UI_GPS_SEARCH:
+        line(s, 7, "GPS searching");
+        break;
+    case UI_GPS_FIX:
+        snprintf(b, sizeof(b), "%u sat%s", m->gps_sats, m->gps_sats == 1 ? "" : "s");
+        pair(s, 7, 0, 21, "GPS fix", b);
+        break;
+    default: // UI_GPS_NONE: no GPS on this board
+        switch (m->clock_src) {
+        case UI_CLK_SERVER:
+            line(s, 7, "clock: time server");
+            break;
+        case UI_CLK_GPS:
+            line(s, 7, "clock: GPS");
+            break;
+        case UI_CLK_HAND:
+            line(s, 7, "clock: set by hand");
+            break;
+        default: // UI_CLK_NONE
+            line(s, 7, "clock not set");
+            break;
+        }
+        break;
+    }
+}
+
 static void page(const ui_t *u, ui_screen_t *s, uint8_t p)
 {
     switch (p) {
@@ -772,6 +941,9 @@ static void page(const ui_t *u, ui_screen_t *s, uint8_t p)
         break;
     case UI_PG_NODE:
         page_node(u, s);
+        break;
+    case UI_PG_TRACKER:
+        page_tracker(u, s);
         break;
     default:
         page_home(u, s);
@@ -1298,6 +1470,7 @@ static void hold_label(const ui_t *u, char *b, size_t cap)
     default: // PAGE, OFF
         switch (u->page) {
         case UI_PG_HOME:
+        case UI_PG_TRACKER: // no menu: the hold is HOME's
             snprintf(b, cap, "screen off");
             break;
         case UI_PG_WIFI:

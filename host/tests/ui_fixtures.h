@@ -161,6 +161,33 @@ static void fx_sx(ui_model_t *m)
     m->edge_overflows = 0;
 }
 
+// The node decodes by itself (§6.8): one RS41 on 404 MHz, heard 3 s ago, its
+// frames uploaded, a GPS fix. No SDR client: one would pause the decoder.
+static void fx_tracker(ui_model_t *m)
+{
+    fx_no_client(m);
+    m->has_tracker = true;
+    m->trk_state = UI_TRK_DECODING;
+    m->trk_n_freqs = 1;
+    m->trk_load_pct = 35;
+    m->trk_freq_hz = 404000000u;
+    m->trk_frames = 1234;
+    m->trk_sonde = true;
+    snprintf(m->trk_serial, sizeof(m->trk_serial), "%s", "X1234567");
+    m->trk_type = "RS41";
+    m->trk_alt_m = 12345;
+    m->trk_age_s = 3;
+    m->up_state = UI_UP_READY;
+    m->up_wait = 2;
+    m->up_sent = 120;
+    m->gps_state = UI_GPS_FIX;
+    m->gps_sats = 7;
+    m->clock_src = UI_CLK_GPS;
+}
+
+// Taps from HOME to TRACKER, the last page, with the §5.8 fixture (AP up, OTG).
+#define FX_TAPS_TRACKER 6
+
 // ---------------------------------------------------------------- driving
 
 static uint32_t fx_now;
@@ -837,6 +864,129 @@ G(joinqr_too_short)
     fx_ev(u, UI_BTN_TOO_SHORT);
 }
 
+// TRACKER (§6.8). Off: the node is a plain SDR, its client streams; whatever
+// was decoded before is not shown.
+G(tracker_off)
+{
+    ui_model_t m = fx_base();
+    fx_tracker(&m);
+    m.client = true;
+    m.client_link = UI_LINK_USB;
+    snprintf(m.peer, sizeof(m.peer), "%s", "192.168.7.2");
+    m.trk_state = UI_TRK_OFF;
+    m.trk_n_freqs = 0;
+    m.trk_load_pct = 0;
+    m.up_state = UI_UP_NO_CALLSIGN;
+    m.gps_state = UI_GPS_OFF;
+    m.clock_src = UI_CLK_SERVER;
+    fx_start(u, &m);
+    fx_taps(u, FX_TAPS_TRACKER);
+    (void)hold;
+}
+
+G(tracker_decoding)
+{
+    ui_model_t m = fx_base();
+    fx_tracker(&m);
+    fx_start(u, &m);
+    fx_taps(u, FX_TAPS_TRACKER);
+    (void)hold;
+}
+
+// Three frequencies in turn, nothing heard yet, upload off, a board without
+// a GPS: the clock comes from the time server.
+G(tracker_multi)
+{
+    ui_model_t m = fx_base();
+    fx_tracker(&m);
+    m.trk_n_freqs = 3;
+    m.trk_load_pct = 61;
+    m.trk_frames = 0;
+    m.trk_sonde = false;
+    m.trk_serial[0] = '\0';
+    m.trk_type = NULL;
+    m.trk_alt_m = INT32_MIN;
+    m.trk_age_s = 0;
+    m.up_state = UI_UP_OFF;
+    m.up_wait = 0;
+    m.up_sent = 0;
+    m.gps_state = UI_GPS_NONE;
+    m.gps_sats = 0;
+    m.clock_src = UI_CLK_SERVER;
+    fx_start(u, &m);
+    fx_taps(u, FX_TAPS_TRACKER);
+    (void)hold;
+}
+
+G(tracker_overload)
+{
+    ui_model_t m = fx_base();
+    fx_tracker(&m);
+    m.trk_n_freqs = 4;
+    m.trk_load_pct = 100;
+    m.trk_overload = true;
+    fx_start(u, &m);
+    fx_taps(u, FX_TAPS_TRACKER);
+    (void)hold;
+}
+
+// A recording played into the decoder: an amateur payload, heard 150 s ago;
+// the upload has not started, the GPS has no fix.
+G(tracker_recording)
+{
+    ui_model_t m = fx_base();
+    fx_tracker(&m);
+    m.trk_state = UI_TRK_REPLAY;
+    m.trk_n_freqs = 0;
+    m.trk_load_pct = 8;
+    m.trk_frames = 87;
+    snprintf(m.trk_serial, sizeof(m.trk_serial), "%s", "4FSKTEST-V2");
+    m.trk_type = "Horus v2";
+    m.trk_alt_m = 31520;
+    m.trk_age_s = 150;
+    m.up_state = UI_UP_WAITING;
+    m.up_wait = 0;
+    m.up_sent = 0;
+    m.gps_state = UI_GPS_SEARCH;
+    m.gps_sats = 0;
+    m.clock_src = UI_CLK_SERVER;
+    fx_start(u, &m);
+    fx_taps(u, FX_TAPS_TRACKER);
+    (void)hold;
+}
+
+// An SDR client has the radio: the decoder waits. The sonde heard last sent
+// no serial and no position; no route to SondeHub, no GPS module answering.
+G(tracker_paused)
+{
+    ui_model_t m = fx_base();
+    fx_tracker(&m);
+    m.client = true;
+    m.client_link = UI_LINK_USB;
+    snprintf(m.peer, sizeof(m.peer), "%s", "192.168.7.2");
+    m.trk_state = UI_TRK_CLIENT;
+    m.trk_load_pct = 0;
+    m.trk_frames = 123456;
+    m.trk_serial[0] = '\0';
+    m.trk_type = "DFM";
+    m.trk_alt_m = INT32_MIN;
+    m.trk_age_s = 2u * 3600u + 300u;
+    m.up_state = UI_UP_NO_UPLINK;
+    m.gps_state = UI_GPS_NO_MODULE;
+    m.gps_sats = 0;
+    m.clock_src = UI_CLK_NONE;
+    fx_start(u, &m);
+    fx_taps(u, FX_TAPS_TRACKER);
+    (void)hold;
+}
+
+// Row 1 while held on TRACKER: HOME's label, there is no menu to open.
+G(tracker_hold)
+{
+    g_tracker_decoding(u, hold);
+    *hold = fx_hold_at(1200);
+}
+
 #undef G
 
 #define FX_G(n) {#n, g_##n, -1}
@@ -901,6 +1051,13 @@ FX_UNUSED static const fx_golden_t FX_GOLDENS[] = {
     FX_G(node_pmu_charging),
     FX_G(radio_freq_range),
     FX_G(joinqr_too_short),
+    FX_G(tracker_off),
+    FX_G(tracker_decoding),
+    FX_G(tracker_multi),
+    FX_G(tracker_overload),
+    FX_G(tracker_recording),
+    FX_G(tracker_paused),
+    FX_R(tracker_hold, 1),
 };
 #define FX_N_GOLDENS ((int)(sizeof(FX_GOLDENS) / sizeof(FX_GOLDENS[0])))
 

@@ -4,7 +4,7 @@
 // I/Q route (ROM 1.24), streamed as native IQ (FE_KIND_IQ).
 //
 //   reader task (core 1, above the engine) -- woken every 300 us by an
-//   esp_timer -- drains the 1 KB FIFO into a 64 KB ring; the engine pulls
+//   esp_timer -- drains the 1 KB FIFO into a 16 KB ring; the engine pulls
 //   pairs out of the ring in read_iq(). The FIFO lasts ~1 ms at 250 kS/s,
 //   less than a FreeRTOS tick, hence the timer rather than vTaskDelay.
 //
@@ -24,6 +24,7 @@
 #include "esp_rom_sys.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "frontend.h"
@@ -37,7 +38,7 @@ static const char *TAG = "fe_lr2021";
 
 #define SPI_HZ (16 * 1000 * 1000) // datasheet maximum; W12-verified at 250 kS/s
 #define WAKE_US 600         // periodic: ~600 B per wake at 1 MB/s, ~400 B of headroom
-#define RING_PAIRS 8192u          // 32 KB, ~33 ms at 250 kS/s
+#define RING_PAIRS 4096u          // 16 KB, ~16 ms at 250 kS/s; the most seen waiting is about 570 pairs
 #define READ_PAIRS 1024u
 #define NOMINAL_RATE 250000.0     // 4 x LoRa BW 62.5 kHz
 
@@ -134,6 +135,7 @@ static int16_t *s_ring;           // RING_PAIRS interleaved pairs
 static volatile uint32_t s_head;  // written by the reader
 static volatile uint32_t s_tail;  // written by the engine
 static uint32_t s_ring_drops;
+static uint32_t s_ring_peak;      // most pairs waiting in the ring since the last statistics line
 
 static volatile uint32_t s_want_freq = 403000000u;
 static volatile bool s_restart;
@@ -287,6 +289,9 @@ static void push_ring(const int16_t *pairs, size_t n)
     uint32_t head = s_head;
     const uint32_t tail = __atomic_load_n(&s_tail, __ATOMIC_ACQUIRE);
     const uint32_t free_pairs = RING_PAIRS - (head - tail);
+    if (head - tail + (uint32_t)n > s_ring_peak) {
+        s_ring_peak = head - tail + (uint32_t)n;
+    }
     if (n > free_pairs) {
         s_ring_drops += (uint32_t)(n - free_pairs);
         n = free_pairs;
@@ -314,11 +319,11 @@ static void stats_task(void *arg)
         const uint64_t busy = s_reader_busy_us, out = st.samples_out;
         const uint32_t drops = s_ring_drops;
         ESP_LOGI(TAG, "rate %.1f S/s, %llu pairs this session, sessions %lu, losses %lu, errors %lu, "
-                      "ring drops %.0f/s, peak FIFO %u B, level %.1f dBFS (100 ms min %.1f / max %.1f), step %u | "
+                      "ring drops %.0f/s, ring peak %lu of %u pairs, peak FIFO %u B, level %.1f dBFS (100 ms min %.1f / max %.1f), step %u | "
                       "reader busy %.1f%%, engine load %.1f%%, engine out %.0f S/s, iq scale %.3f, %.3f MHz",
                  s_rate, (unsigned long long)s_sess_pairs, (unsigned long)s_sessions,
                  (unsigned long)s_losses, (unsigned long)(s_errors + s_stalls), (drops - drops0) / 10.0,
-                 s_rd.peak_level, s_level_dbfs, s_min_dbfs, s_peak_dbfs, s_gain_step, (busy - busy0) / 1e5,
+                 (unsigned long)s_ring_peak, RING_PAIRS, s_rd.peak_level, s_level_dbfs, s_min_dbfs, s_peak_dbfs, s_gain_step, (busy - busy0) / 1e5,
                  st.cpu_load * 100, (out - out0) / 10.0, st.iq_scale, s_want_freq / 1e6);
         ESP_LOGI(TAG, "heap: internal free %u (min %u), PSRAM free %u; blocks queued %lu, dropped %lu",
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
@@ -326,6 +331,7 @@ static void stats_task(void *arg)
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned long)st.blocks_queued,
                  (unsigned long)st.blocks_dropped);
         s_peak_dbfs = -120.f;
+        s_ring_peak = 0;
         s_min_dbfs = 0.f;
         busy0 = busy;
         out0 = out;
@@ -582,7 +588,12 @@ static esp_err_t fe_init(void)
     // tasks; let the reader start a fresh one.
     s_running = true;
     s_restart = true;
-    xTaskCreatePinnedToCore(stats_task, "lr2021_stats", 3072, NULL, 2, NULL, 0);
+    // The statistics line's task: a stack from PSRAM where there is some
+    // (it only reads counters and logs).
+    xTaskCreatePinnedToCoreWithCaps(stats_task, "lr2021_stats", 4096, NULL, 2, NULL, 0,
+                                    (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > 64 * 1024 ? MALLOC_CAP_SPIRAM
+                                                                                            : MALLOC_CAP_INTERNAL) |
+                                        MALLOC_CAP_8BIT);
 
     if (xTaskCreatePinnedToCore(reader_task, "lr2021_rd", 4096, NULL, configMAX_PRIORITIES - 2,
                                 &s_task, 1) != pdPASS) {

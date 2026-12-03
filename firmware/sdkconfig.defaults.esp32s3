@@ -31,3 +31,33 @@ CONFIG_TINYUSB_NCM_IN_NTB_BUFF_MAX_SIZE=3200
 CONFIG_TINYUSB_NCM_OUT_NTB_BUFF_MAX_SIZE=3200
 CONFIG_TINYUSB_DESC_MANUFACTURER_STRING="SDR-FOX"
 CONFIG_TINYUSB_DESC_PRODUCT_STRING="SDR-FOX node"
+
+# SondeHub upload (main/sondehub.h): TLS to one host. mbedTLS allocates
+# through main.c's tls_calloc: PSRAM for its buffers (a 17 KB record buffer
+# among them), internal RAM being short while the tracker runs, with internal
+# RAM as the fallback so Wi-Fi's own key handling, which shares the allocator,
+# still works on a board whose PSRAM is missing or full. The common
+# certificate authorities (18 KB) instead of all of them (69 KB).
+CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
+
+# Internal RAM on the S3 boards (docs/ARCHITECTURE.md, "Memory"): what does
+# not need it goes to PSRAM or to flash. Measured on the W12, which has a
+# display and a GPS to pay for as well.
+# mDNS's task and its own memory, through the firmware's own allocator
+# (net.c): PSRAM, and internal RAM on a board where there is none.
+CONFIG_MDNS_TASK_CREATE_FROM_SPIRAM=y
+CONFIG_MDNS_MEMORY_CUSTOM_IMPL=y
+# Ring buffer code (the GPS UART is its only user) out of IRAM:
+CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
+CONFIG_RINGBUF_PLACE_ISR_FUNCTIONS_INTO_FLASH=y
+# The event task's stack had 340 bytes to spare:
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=3072
+
+# Speed of the decoder (docs/TRACKER.md, "Measured limits"). A 32 KB
+# instruction cache costs 16 KB of internal RAM and takes a tenth off the
+# decoder's time; 64-byte data cache lines cost nothing and take 3% (PSRAM is
+# read in longer runs). A 64 KB data cache would take another 5 to 9% for
+# 32 KB of RAM: not taken (CONFIG_ESP32S3_DATA_CACHE_64KB).
+CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y

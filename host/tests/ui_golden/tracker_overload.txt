@@ -1,0 +1,9 @@
+|TRACKER    WU     79%|
+|tap:next hold:scr off|
+|decoding      4 freqs|
+|OVERLOAD: input lost |
+|X1234567         RS41|
+|12345 m       3 s ago|
+|uploaded 120   wait 2|
+|GPS fix        7 sats|
+@ inv=0:11,3:* big=- qr=0 on=1 dim=0

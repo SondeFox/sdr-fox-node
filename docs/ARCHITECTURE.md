@@ -377,6 +377,76 @@ parser, IQ converters) and `settings_rules.c` unchanged in behaviour.
   1:2 divider (Meshtastic's 3.0 V reference and OCV table). The front end
   is the 863–928 MHz variant.
 
+## Memory
+
+Internal RAM is what Wi-Fi, lwIP, the radio's capture path and every task
+that writes to flash must have; PSRAM (8 MB on the S3R8 boards) is plentiful
+but slower and unusable while the flash cache is off. A board with a display
+and a GPS (the W12) once had 33 KB of internal RAM free at idle, and under
+2 KB at its lowest. After a pass over where it went (2026-12-03, measured on
+the W12 with the tracker on) it has about 95 KB free at idle, about 75 KB
+with the uplink joined, and the lowest seen under a deliberately rough test
+(six page loads at once) was 11 KB.
+
+`GET /api/mem` shows where it is: both heaps (free, lowest, largest block)
+and the internal RAM left after each start-up step. `GET /api/mem?tasks=1`
+adds every task's stack with the part never used; FreeRTOS collects that
+list with both cores stopped for a few milliseconds, which costs the radio a
+capture session, so ask for it only when it is wanted.
+
+| Start-up on the W12, step by step | internal RAM taken, KB | free afterwards, KB |
+|---|---|---|
+| at the start of `app_main` | | 217 |
+| display | 9 | 208 |
+| Wi-Fi (own network) | 56 | 152 |
+| USB network device | 5 | 146 |
+| radio and engine | 8 | 139 |
+| tracker, uploader, GPS | 19 | 119 |
+| web and rtl_tcp servers | 16 | 103 |
+
+(Measured with a 32 KB capture ring; it is 16 KB now.) Task stacks in
+internal RAM, counted in the steps above, come to 56 KB; the larger
+instruction cache took 16 KB off the heap before any of this.
+
+What was changed, and the rules that follow:
+
+- **A task that never touches flash can have its stack in PSRAM**
+  (`xTaskCreatePinnedToCoreWithCaps`): the decoder, the uploader, the GPS
+  reader, the radio's statistics line, mDNS. A task that writes settings (the
+  web server, the display task) cannot: ESP-IDF asserts when a flash
+  operation starts on a stack that the cache gives access to.
+- **Buffers for a front end that is not running are not reserved.** The test
+  generators allocate theirs when selected.
+- **What is written rarely or read rarely lives in PSRAM**: the log ring, web
+  answers, the block nobody reads when no client and no tracker takes the
+  output.
+- **The decoder reads its samples where they lie** in its ring instead of
+  copying them to an internal buffer first.
+- **A long web answer is sent a piece at a time.** lwIP copies what is being
+  sent into internal RAM, up to its 32 KB send buffer per connection; one
+  send of the 31 KB page failed on the W12 before this.
+- Ring buffer code and mDNS moved out of IRAM and internal RAM by
+  configuration (`sdkconfig.defaults.esp32s3`).
+
+Not taken, with what they would give:
+
+| Option | Gain | Why not |
+|---|---|---|
+| `CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP` | lwIP's packet buffers in PSRAM: removes the dip under several large sends at once | every packet then goes through PSRAM; its effect on the SDR stream over Wi-Fi could not be measured here |
+| lwIP and Wi-Fi IRAM optimisations off | about 31 KB | speed of the stream over Wi-Fi, unmeasured |
+| Fewer Wi-Fi receive buffers | about 6 KB | not needed any more |
+| The display's frame buffers and the HTTP handlers' static bodies to PSRAM | about 8 KB | many small changes for little |
+
+The cache sizes are a trade between the two memories and speed
+([TRACKER.md](TRACKER.md), "Measured limits"): the build uses a 32 KB
+instruction cache (16 KB of internal RAM, a tenth off the decoder's time)
+and 64-byte data cache lines (free, 3%); a 64 KB data cache would give 5 to
+9% more for 32 KB.
+
+A build directory configured before these settings keeps its old
+`sdkconfig`: delete the generated `sdkconfig.<board>` (or set the options of
+`sdkconfig.defaults.esp32s3` in it) to get them.
+
 ## rtl_tcp server
 
 - One client at a time. The accepted socket's local address says which

@@ -12,11 +12,13 @@ Design specification for the status and settings UI on boards with a button and 
   - A release at 10-20 s opens **Recovery**.
   - A press longer than 20 s counts as stuck and is ignored.
   - There is no double click.
-- **Carousel.** A tap moves HOME → WI-FI → JOIN QR → USB → RADIO → NODE → HOME.
+- **Carousel.** A tap moves HOME → WI-FI → JOIN QR → USB → RADIO → NODE → TRACKER → HOME.
   - JOIN QR is hidden while the AP is down.
   - USB is hidden without USB OTG.
+  - TRACKER is hidden unless the node decodes by itself (§6.8). It is last, so the tap counts to the other pages never change.
 - **Hold actions.**
   - A hold on HOME turns the screen off, so HOME absorbs pocket holds.
+  - A hold on TRACKER does the same: the page only shows, it has no menu.
   - A hold on any other page opens that page's menu.
 - **The default is safe.** A hold that follows no tap on the current screen never removes a link, restarts, changes a credential, or changes the USB mode or the front end.
   - Confirm screens open on *Cancel*.
@@ -50,7 +52,7 @@ Design specification for the status and settings UI on boards with a button and 
 | Button | GPIO0, 10k external pull-up (R13), no debounce capacitor. It is the boot strap. | Input, internal pull-up on, pull-down off, no interrupt. Never an output, never `gpio_hold_en`. Polled every 10 ms. Read only after boot. Holding it at reset enters ROM download mode, so no on-screen text ever says to hold it at power-up. |
 | Battery | GPIO1 = ADC1_CH0 through 390k/100k (x4.9). GPIO2 HIGH enables the divider (about 8.6 µA). | §3. |
 | UI task | — | `xTaskCreatePinnedToCore(ui_task, "ui", 6144, NULL, 2, &h, 0)`. Priority 2 is below rtl_tcp (7/6), httpd/TinyUSB (5) and lwIP/Wi-Fi, and equal to `lr2021_stats`. 10 ms loop with `vTaskDelayUntil`. Every time comes from `esp_timer_get_time()/1000`. |
-| Core 1 | Engine plus the LR2021 SPI reader (GPTimer ISR every 600 µs; a 1 ms stall loses FIFO data). | The UI never calls a front end. It reads `engine_get_status()`, `fe_lr2021_stats()`, `rtltcp_server_stats()`, `net_usb_get_status()`, `net_ap_up()`, `net_ssid()` and `net_station_count()` every 500 ms. Each is a short copy. |
+| Core 1 | Engine plus the LR2021 SPI reader (GPTimer ISR every 600 µs; a 1 ms stall loses FIFO data). | The UI never calls a front end. It reads `engine_get_status()`, `fe_lr2021_stats()`, `rtltcp_server_stats()`, `net_usb_get_status()`, `net_ap_up()`, `net_ssid()` and `net_station_count()` every 500 ms, and for the TRACKER page `tracker_status()`, `sondehub_status()`, `gnss_status()` and `net_clock_source()`. Each is a short copy. |
 | Flash writes | Every NVS commit stalls core 1 for the length of the write. | The UI writes NVS **only** when the user commits a change, and only if the value differs. It never stores pages, counters or timers. `esp_wifi_set_storage(WIFI_STORAGE_RAM)` stops Wi-Fi's own NVS writes. One FIFO loss per commit during streaming is accepted and counted. |
 | Classic boards | LilyGO T3 v1.6, T-Beam and Heltec V2 have no USB OTG. | The T-Beam and T3 builds run the UI (OLED on I2C 21/22; T-Beam: middle button IO38, battery through the PMU; T3: BOOT, battery GPIO35 x2). The USB page is skipped, as on any board without USB OTG. Heltec V2 builds with `BOARD_HAS_OLED 0` and `BOARD_HAS_BUTTON 0`: `ui_start()` returns `ESP_ERR_NOT_SUPPORTED`, and the UI endpoints return 404 `{"ok":false,"note":"no display"}`. See §12.3. |
 
@@ -364,6 +366,9 @@ NOTE, APPLYING, RESTARTING and BOOT have a fixed row 1. JOIN QR shows items 1 an
 | Uptime | `Nd HH:MM`, or `HH:MM` under a day |
 | Heap | `K` = KiB |
 | PSRAM | `M` = MiB with one decimal |
+| Count on TRACKER (frames, uploaded) | Exact while it fits its field (5 characters for frames, 4 for uploaded), then whole thousands `123k`, millions `12M`, billions `4G`, rounded down: `99999`, `100k`, `9999k`, `10M` |
+| Altitude | `12345 m`, whole metres; `>99999 m` and `<-9999 m` beyond those; nothing without one |
+| Age | `N s ago` under 100 s, `N min ago` under 100 min, then `N h ago`, all rounded down; `>999 h ago` from 1000 h |
 
 #### 5.7 JOIN QR geometry
 
@@ -431,6 +436,7 @@ NOTE, APPLYING, RESTARTING and BOOT have a fixed row 1. JOIN QR shows items 1 an
 | Battery | 3.98 V = 79% |
 | Node | fw `0.1.0`, up 1d 02:13, heap 212K, PSRAM 7.6M, last reset `sw` |
 | Generated password | `k7mqx3vd9tfa` |
+| Tracker | none (`has_tracker` false: no TRACKER page). The §6.8 mockups add theirs. |
 
 #### 5.9 Burn-in and power
 
@@ -765,6 +771,139 @@ B7 |screen off after 60 s|
 - **Row 7:**
   - `screen always on` when `screen_off == 0`.
   - Inverted `restart for USB port` (`restart for radio`, `restart for USB+radio`) while a change waits. (`restart pending: USB+radio` would not fit in 21 columns.)
+
+#### 6.8 TRACKER (hold: screen off; only while the node decodes by itself)
+
+- **When.** The page is in the carousel only while `m.has_tracker`: the firmware has the decoder and its task runs on this board, which is fixed per boot. It is the last page.
+- **Read-only.** It shows the decoder, the sonde heard last, the upload to SondeHub, and the GPS or the clock. Every tracker setting stays on the web page (§16).
+- **Hold.** There is no menu to open, so a hold turns the screen off, exactly as on HOME (the same transition, hint and label), and the page absorbs pocket holds the same way.
+- **No large line, no wake.** Nothing on this page wakes the screen or keeps it on (§5.9): a sonde heard is not a link event.
+
+Fixture for these mockups: the §5.8 one without its client, plus the tracker decoding 404.0000 MHz (one frequency in its list), 1234 frames, load 35%; an RS41 `X1234567` at 12345 m heard 3 s ago; upload ready with 120 frames uploaded and 2 waiting; a GPS fix with 7 satellites.
+
+Decoding one frequency (golden `tracker_decoding`):
+```
+Y0 |TRACKER    WU     79%|  inv@11
+Y1 |tap:next hold:scr off|
+B2 |decoding 404.0000 MHz|
+B3 |1234 frames  load 35%|
+B4 |X1234567         RS41|
+B5 |12345 m       3 s ago|
+B6 |uploaded 120   wait 2|
+B7 |GPS fix        7 sats|
+```
+
+Three frequencies in turn, nothing heard yet, upload off, a board without a GPS (`tracker_multi`):
+```
+Y0 |TRACKER    WU     79%|  inv@11
+Y1 |tap:next hold:scr off|
+B2 |decoding      3 freqs|
+B3 |0 frames     load 61%|
+B4 |no sonde heard yet   |
+B5 |                     |
+B6 |upload off           |
+B7 |clock: time server   |
+```
+
+Overloaded: input is being dropped (`tracker_overload`; four frequencies, load 100%):
+```
+Y0 |TRACKER    WU     79%|  inv@11
+Y1 |tap:next hold:scr off|
+B2 |decoding      4 freqs|
+B3 |OVERLOAD: input lost |  inv
+B4 |X1234567         RS41|
+B5 |12345 m       3 s ago|
+B6 |uploaded 120   wait 2|
+B7 |GPS fix        7 sats|
+```
+
+A recording played into the decoder: an amateur payload heard 150 s ago, the upload held back, the GPS without a fix (`tracker_recording`):
+```
+Y0 |TRACKER    WU     79%|  inv@11
+Y1 |tap:next hold:scr off|
+B2 |decoding a recording |
+B3 |87 frames     load 8%|
+B4 |4FSKTEST-V2  Horus v2|
+B5 |31520 m     2 min ago|
+B6 |upload: error, retry |
+B7 |GPS searching        |
+```
+
+Paused by the fixture's SDR client; 123456 frames so far, the last sonde sent no serial and no position 2 h 5 min ago; no route to SondeHub, no GPS module answering (`tracker_paused`):
+```
+Y0 |TRACKER    WU>    79%|  inv@11
+Y1 |tap:next hold:scr off|
+B2 |paused: SDR client   |
+B3 |123k frames   load 0%|
+B4 |no serial yet     DFM|
+B5 |              2 h ago|
+B6 |upload: no uplink    |
+B7 |GPS: no module       |
+```
+
+Switched off, with the fixture's client streaming; no callsign for the upload, GPS switched off (`tracker_off`). Rows 3-5 are blank whatever was decoded before:
+```
+Y0 |TRACKER    WU>    79%|  inv@11
+Y1 |tap:next hold:scr off|
+B2 |off (set on web page)|
+B3 |                     |
+B4 |                     |
+B5 |                     |
+B6 |upload: no callsign  |
+B7 |GPS off              |
+```
+
+Row 1 while held 0.8-4 s (single-row golden `tracker_hold`):
+```
+Y1 |let go: screen off   |  inv
+```
+
+- **Row 2**, by `trk_state`:
+
+  | `trk_state` | Row 2 |
+  |---|---|
+  | `UI_TRK_OFF` | `off (set on web page)` |
+  | `UI_TRK_IDLE` | `on: nothing to decode` |
+  | `UI_TRK_CLIENT` | `paused: SDR client` |
+  | `UI_TRK_REPLAY` | `decoding a recording` |
+  | `UI_TRK_DECODING` | `decoding` and, right-aligned, `trk_freq_hz` as `404.0000 MHz`; with `trk_n_freqs > 1` the count instead: `3 freqs` |
+
+  A frequency of 1000 MHz or more leaves 7 columns for the label, which is cut by §5.5: `decodi~ 2400.0000 MHz`.
+- **Row 3:** `N frames` (`1 frame`) and, right-aligned, `load P%`: the decoder task's share of its core. The count takes 5 characters at most (§5.6); from 100% the load closes up (`load100%`), so the row always fits: `99999 frames load100%`. While `trk_overload` the row reads `OVERLOAD: input lost`, inverted.
+- **Rows 4-5**, the sonde heard last:
+  - Nothing heard (`!trk_sonde`): row 4 `no sonde heard yet`, row 5 blank.
+  - Row 4: the serial and, right-aligned, the type name (10 characters at most). Without a serial: `no serial yet`. A 15-character serial fits next to a type of up to 5 characters; next to a longer one it is cut by §5.5 (`ABCDEFGHIJK~ Horus v2`).
+  - Row 5: the altitude (blank without one, `trk_alt_m == INT32_MIN`) and, right-aligned, the age (§5.6).
+- **Rows 3-5 are blank while the tracker is off**: nothing is being decoded. Rows 6-7 still show.
+- **Row 6**, by `up_state`:
+
+  | `up_state` | Row 6 |
+  |---|---|
+  | `UI_UP_NONE` (no upload in this firmware) | blank |
+  | `UI_UP_OFF` | `upload off` |
+  | `UI_UP_NO_CALLSIGN` | `upload: no callsign` |
+  | `UI_UP_NO_CLOCK` | `upload: no clock` |
+  | `UI_UP_NO_UPLINK` | `upload: no uplink` |
+  | `UI_UP_WAITING` | `upload: error, retry` |
+  | `UI_UP_BLOCKED` | `upload: not in build` |
+  | `UI_UP_READY` | `uploaded N` and, right-aligned, `wait W` |
+
+  N takes 4 characters at most (§5.6): `uploaded 9999 wait 99`, `uploaded 10k  wait 99`. With 100 or more waiting the label is `sent`, which is what fits: `sent 123k    wait 256`.
+- **Row 7:** the GPS; on a board without one (`gps_state == UI_GPS_NONE`) the source of the clock.
+
+  | State | Row 7 |
+  |---|---|
+  | `UI_GPS_OFF` | `GPS off` |
+  | `UI_GPS_NO_MODULE` | `GPS: no module` |
+  | `UI_GPS_SEARCH` | `GPS searching` |
+  | `UI_GPS_FIX` | `GPS fix` and, right-aligned, `7 sats` (`1 sat`) |
+  | no GPS, `UI_CLK_NONE` | `clock not set` |
+  | no GPS, `UI_CLK_SERVER` | `clock: time server` |
+  | no GPS, `UI_CLK_GPS` | `clock: GPS` |
+  | no GPS, `UI_CLK_HAND` | `clock: set by hand` |
+
+- A value outside its enum is drawn as the first one (off, none, no GPS, clock not set).
+- No row can overflow. With every value at its largest (4294967295 frames, load 255%, a 15-character serial, ±2 billion m, 4294967295 s, 65535 waiting, 255 satellites) nothing in rows 3 and 5-7 is cut: their numbers shorten or stop at a limit (§5.6). Row 2 cuts only the text on the left (§5.5). Row 4 keeps the serial or callsign whole and cuts the type instead, to 5 columns at least (`ABCDEFGHIJKLMNO Horu~`).
 
 ### 7. Menus, edits, confirmations, recovery and notes
 
@@ -1161,8 +1300,15 @@ The state machine is pure C. It has no clock: every call carries `now_ms`. Effec
 
 ```c
 // ui.h
-typedef enum { UI_PG_HOME, UI_PG_WIFI, UI_PG_QR, UI_PG_USB, UI_PG_RADIO, UI_PG_NODE, UI_PG_COUNT } ui_page_t;
+typedef enum { UI_PG_HOME, UI_PG_WIFI, UI_PG_QR, UI_PG_USB, UI_PG_RADIO, UI_PG_NODE, UI_PG_TRACKER,
+               UI_PG_COUNT } ui_page_t; // the carousel order
 typedef enum { UI_LINK_NONE, UI_LINK_WIFI, UI_LINK_USB } ui_link_t;
+// The TRACKER page (§6.8): decoding on the node, its upload, and the GPS or clock.
+typedef enum { UI_TRK_OFF, UI_TRK_IDLE, UI_TRK_CLIENT, UI_TRK_DECODING, UI_TRK_REPLAY } ui_trk_t;
+typedef enum { UI_UP_NONE, UI_UP_OFF, UI_UP_NO_CALLSIGN, UI_UP_NO_CLOCK, UI_UP_NO_UPLINK, UI_UP_WAITING,
+               UI_UP_READY, UI_UP_BLOCKED } ui_up_t;
+typedef enum { UI_GPS_NONE, UI_GPS_OFF, UI_GPS_NO_MODULE, UI_GPS_SEARCH, UI_GPS_FIX } ui_gps_t;
+typedef enum { UI_CLK_NONE, UI_CLK_SERVER, UI_CLK_GPS, UI_CLK_HAND } ui_clk_t;
 
 typedef struct {                 // rebuilt by the firmware every 500 ms
     // capabilities (fixed per boot)
@@ -1193,7 +1339,28 @@ typedef struct {                 // rebuilt by the firmware every 500 ms
     int bat_mv; bool bat_cal;    // bat_mv < 0: no reading
     bool bat_charging;           // the charger says so (PMU boards); shown as chg
     uint32_t uptime_s, heap_free, psram_free; const char *reset;
-} ui_model_t;
+    // tracker: decoding on the node (the TRACKER page, §6.8)
+    bool has_tracker;            // this firmware decodes on this board (fixed per boot)
+    uint8_t trk_state;           // ui_trk_t
+    uint8_t trk_n_freqs;         // frequencies in its list
+    uint8_t trk_load_pct;        // decoder task, percent of its core
+    bool trk_overload;           // input is being dropped
+    bool trk_sonde;              // a sonde was heard: serial, type, altitude and age are valid
+    uint32_t trk_freq_hz;        // the frequency (the first of the tune it is on)
+    uint32_t trk_frames;         // frames decoded
+    char trk_serial[16];         // the sonde heard last; may be empty (no serial yet)
+    const char *trk_type;        // "RS41", "DFM", "Horus v2", ...: static text
+    int32_t trk_alt_m;           // INT32_MIN: no altitude
+    uint32_t trk_age_s;          // seconds since it was heard
+    // ... its upload to SondeHub
+    uint8_t up_state;            // ui_up_t (UI_UP_NONE: not in this firmware)
+    uint16_t up_wait;            // frames waiting
+    uint32_t up_sent;            // frames uploaded
+    // ... and the GPS, or without one the clock
+    uint8_t gps_state;           // ui_gps_t (UI_GPS_NONE: no GPS on this board)
+    uint8_t gps_sats;
+    uint8_t clock_src;           // ui_clk_t
+} ui_model_t;                    // held three times in internal RAM: keep the types small
 
 typedef enum { UI_FX_NONE, UI_FX_SET_AP, UI_FX_SET_CHANNEL, UI_FX_SET_PASS, UI_FX_SET_SCREEN,
                UI_FX_SET_USB_MODE, UI_FX_SET_FRONTEND, UI_FX_RESCAN, UI_FX_RESTART,
@@ -1210,8 +1377,10 @@ void ui_fx_done(ui_t *u, bool ok, const char *err, uint32_t now_ms);
 void ui_test_home(ui_t *u, uint32_t now_ms); // test API reset
 // view queries the firmware needs
 bool ui_screen_on(const ui_t *u); bool ui_dimmed(const ui_t *u); uint8_t ui_shift(const ui_t *u);
-const char *ui_state_name(const ui_t *u);    // "page:wifi", "menu:usb", "edit:channel", ...
+const char *ui_state_name(const ui_t *u);    // "page:wifi", "page:tracker", "menu:usb", "edit:channel", ...
 ```
+
+The page names in `ui_state_name()` (`page:<name>`) and in `/api/ui` (`"page"`, `"origin"`) are `home`, `wifi`, `qr`, `usb`, `radio`, `node` and `tracker`.
 
 ```c
 // ui_view.h
@@ -1250,7 +1419,7 @@ void ui_raster(const ui_screen_t *s, ui_qr_cache_t *qc, ui_fb_t *fb); // canonic
 
 **States:** `BOOT`, `OFF`, `PAGE`, `MENU`, `EDIT`, `CONFIRM`, `NEWPASS`, `RESTART_PROMPT`, `RECOVERY`, `APPLYING`, `NOTE`, `RESTARTING`.
 
-**Visible pages:** HOME, WI-FI, RADIO and NODE always; QR while `m.ap_up`; USB while `m.has_usb_otg`.
+**Visible pages:** HOME, WI-FI, RADIO and NODE always; QR while `m.ap_up`; USB while `m.has_usb_otg`; TRACKER while `m.has_tracker`.
 
 **Pending restart:** `usb_mode != boot_usb_mode || frontend != boot_frontend`. Because it is derived from the model, a pending change saved from the web shows the same way.
 
@@ -1275,7 +1444,7 @@ void ui_raster(const ui_screen_t *s, ui_qr_cache_t *qc, ui_fb_t *fb); // canonic
 | BOOT | tick, `have_model && now - t_enter >= 1000`, or `now - t_enter >= 5000` | — | PAGE(`usb_serial_once` ? USB : HOME) |
 | OFF | DOWN (G2) | — | PAGE(page) |
 | PAGE(p) | SHORT | — | PAGE(next visible after p) |
-| PAGE(HOME) | LONG | screen off, page = HOME | OFF |
+| PAGE(HOME or TRACKER) | LONG | screen off, page = HOME | OFF |
 | PAGE(WIFI or QR) | LONG | — | MENU(WIFI, cursor = `ap_up` ? 0 : index of Wi-Fi AP, origin = WIFI) |
 | PAGE(USB, RADIO or NODE) | LONG | — | MENU(that menu, 0, origin = p) |
 | PAGE(QR) | tick, `now - t_input >= 60000` | — | PAGE(WIFI) |
@@ -1337,7 +1506,7 @@ void ui_raster(const ui_screen_t *s, ui_qr_cache_t *qc, ui_fb_t *fb); // canonic
 
 | Context | Label |
 |---|---|
-| HOME | `screen off` |
+| HOME, TRACKER | `screen off` |
 | WI-FI, QR | `Wi-Fi setup` |
 | USB | `USB setup` |
 | RADIO | `radio setup` |
@@ -1422,7 +1591,7 @@ Gestures fire on release, so the button is normally already up.
    - The AP therefore comes up whenever USB is serial (the setting or the one-boot flag), the TinyUSB start failed, or the board has no OTG.
    - The force is never saved. WI-FI shows `on for this boot only`.
 3. **The default is safe** (I1). Pocket analysis:
-   - On HOME, a hold only turns the screen off.
+   - On HOME, and on TRACKER (which has no menu), a hold only turns the screen off.
    - The next press only wakes the screen.
    - A screen that turns off returns to HOME.
    - Every effect that removes a link, restarts, or changes a credential or a restart-class setting needs a tap and then a hold on its final screen. From HOME, the path also passes through at least two other holds (open the menu, open the edit or confirmation), with no gap over 30 s.
@@ -1807,12 +1976,13 @@ A helper drives levels at 10 ms steps.
     | JOIN QR | `qr_default`, `qr_generated` |
     | USB | `usb_net`, `usb_serial`, `usb_serial_once`, `usb_failed` |
     | RADIO, NODE | `radio_lr2021`, `radio_sx`, `node` |
+    | TRACKER | `tracker_decoding`, `tracker_multi`, `tracker_overload`, `tracker_recording`, `tracker_paused`, `tracker_off` |
     | Menus | `menu_wifi`, `menu_wifi_apoff`, `menu_usb`, `menu_radio`, `menu_node` |
     | Edits | `edit_channel`, `edit_usb`, `edit_fe`, `edit_screen` |
     | Confirms and prompts | `confirm_wifi_off`, `newpass`, `confirm_serial`, `confirm_restart`, `restart_prompt`, `recovery` |
     | Notes and transients | `note_cant_wifi_off`, `applying`, `toast_wifi_off`, `restarting`, `restarting_serial` |
 
-  - Row-1 overlays are checked as single-row goldens.
+  - Row-1 overlays are checked as single-row goldens (`row1_*` on WI-FI, `tracker_hold` on TRACKER).
   - `test_ui_render --update` rewrites the goldens.
 - **Raster goldens** (`.pbm`, `lit_white = false`): `home_streaming`, `wifi_generated` (the grouped large line, with the 4 px gaps checked at x = 41-44 and 81-84 for the centred 116 px line, which starts at x = 5), `qr_default`, and `menu_wifi` (an inverted row).
 - **QR checks.**
@@ -1821,22 +1991,33 @@ A helper drives levels at 10 ms steps.
   - Module (i, j) is the 2x2 block at (3 + 2i, 2 + 2j), unlit when the module is dark. Every other pixel in x 0-64 is lit.
   - A 63-character password with every character escaped encodes, at v ≤ 9, scale 1, inside the field.
   - If `zbarimg` is installed, decode `build/screens/qr_*.pbm` (`lit_white = true`) and compare with the payload.
-- **Fuzz.** Every state x 16 model variants:
+- **Fuzz.** Every state x 20 model variants:
   - 32-character SSID, 63-character password, open network;
   - `255.255.255.255` peer, counters at `UINT32_MAX`, 2400.0000 MHz, negative SNR;
-  - no OTG, no battery, `chg`, battery 0%.
+  - no OTG, no battery, `chg`, battery 0%;
+  - four with the TRACKER page: every number at its largest with no type name; overloaded with a serial that is not text and a type name longer than the row; values outside every enum; paused with no serial and no altitude.
+
+  `page:tracker` is one of the states the fuzz must reach.
 
   For each:
   - every row is exactly 21 printable characters;
   - the large line sits at rows 2-6 and is at most 14 characters;
   - nothing inverted, large or QR appears where it should not;
   - every QR payload re-parses (with the escaping rules) to the same SSID and password.
+- **TRACKER sweep.** Every combination of the decoder, upload, GPS and clock states (each with one value past its enum), with and without overload and a sonde, over the ends of every number (§6.8), through the same checks. In addition: rows 3 and 5-7 never contain a `~`, and only the overload row is inverted.
 
 #### 15.4 Scenarios (`test_ui.c`)
 
 Each scenario is a scripted list of `(event, dt)`:
 
 - **Carousel:** order and wrapping with hidden pages (AP down: no QR; no OTG: no USB page and no Wi-Fi AP item). The serial-once boot starts on USB.
+- **TRACKER** (§6.8):
+  - With `has_tracker` the order is the seven pages, twice round; with no OTG and the AP down it is WI-FI, RADIO, NODE, TRACKER, HOME. Without it NODE wraps to HOME and no tap reaches the page.
+  - A hold turns the screen off and emits nothing (row 1 said `let go: screen off`); the next press wakes on HOME and is used up. Hold after hold never opens a menu.
+  - TOO_SHORT and CANCEL only set the event line; Recovery opens from the page and its exit returns to it.
+  - Losing `has_tracker` while the page shows goes to HOME; a press held across that does nothing on HOME (I7).
+  - The screen timeout turns it off and the page becomes HOME; a change of the tracker's numbers does not wake it.
+  - Every text of rows 2-7 is checked value by value, with the boundaries of §5.6 and the largest values.
 - **Screen off and wake:**
   - A hold on HOME turns the screen off.
   - The next press wakes it and is swallowed.
@@ -1879,10 +2060,11 @@ Each scenario is a scripted list of `(event, dt)`:
 
 #### 15.5 Properties
 
-- **BFS** over gesture sequences {SHORT, TOO_SHORT, LONG, CANCEL, VLONG, tick+31 s} to depth 8, with 4 model variants (default; AP down; usb_mode serial; no OTG). Assert I1-I7 (I7 where a note or toast times out under a CANCEL or VLONG hold, ticked every 1 s).
+- **BFS** over gesture sequences {SHORT, TOO_SHORT, LONG, CANCEL, VLONG, tick+31 s} to depth 8, with 6 model variants (default; AP down; usb_mode serial; no OTG; listen mode scan; decoding on the node, so the carousel has TRACKER). Assert I1-I7 (I7 where a note or toast times out under a CANCEL or VLONG hold, ticked every 1 s).
 - **Monkey** (from the safety design):
   - 5000 seeded timelines of 10 simulated minutes for `make test`; 100k for `make soak`.
   - Raw levels go through the real classifier. Presses last 10 ms-25 s, gaps 10 ms-90 s.
+  - Half the timelines have the TRACKER page; the report says on how many it was shown.
   - Assert I1-I7 and that 90 s with no input ends in PAGE or OFF. I7 is checked on every release whose state went under the press, and the count is reported.
   - Report the rate of timelines that reach any non-screen effect. The test fails if any `RESTART`, `SERIAL_ONCE`, `SET_PASS` or `SET_AP(0)` comes from a timeline whose presses were all ≥ 800 ms, since that is what a pocket squeeze looks like.
 
@@ -1905,13 +2087,13 @@ All four must build without new warnings.
 1. **Bring-up.** `/api/ui` shows `panel == "ok"`, `addr == 0x3C` and `i2c_errors == 0` after 30 min. The boot log shows no I2C timeout.
 2. **Orientation.** By eye: the yellow band is at the top, holding rows 0-1 (header and hint). If not, set `OLED_FLIP 1`.
 3. **Walk.**
-   - `ev=home`, then `ev=short` x 6: page names match the carousel.
+   - `ev=home`, then `ev=short` until the page is `home` again (6 taps; 7 with TRACKER): page names match the carousel.
    - Save `/api/screen?fmt=pbm` for each page.
    - Compare `/api/ui` `rows[0]` titles with the goldens.
 4. **Hold feedback.** `ms=1500`, then poll `/api/ui` every 100 ms: the hold phase passes through BAR and then LONG, and row 1 matches the golden overlays.
 5. **Core-1 isolation.**
    - Stream with `tools/rtltcp_probe.py` over USB for 10 min.
-   - Meanwhile repeat `ms=2500` presses (20 Hz row-1 updates) and full page walks.
+   - Meanwhile repeat `ms=2500` presses (20 Hz row-1 updates) and full page walks. `ui_probe.py isolation` taps until `/api/ui` says `home` again (8 taps at most), so the press lands on HOME with any number of pages.
    - `lr2021.losses` must not move, except by at most 1 per NVS commit, which the script counts.
 6. **Live Wi-Fi.** While streaming over USB:
    - Wi-Fi off, then on, then a channel change, then a new password, all through `/api/ui/press`.
@@ -1924,7 +2106,8 @@ All four must build without new warnings.
 10. **Battery.** Compare with a multimeter at the cell: within ±50 mV. Unplugged at rest, the value must not read `chg`.
 11. **Power.** With the screen off, contrast and sleep commands are sent once (a log counter). The off screen shows nothing.
 12. **Pocket.** Ten minutes in a pocket with the screen-off default, then `/api/log` shows no `ui: apply` lines.
-13. **Classic boards.** A T-Beam v1.2 boots with the UI: `/api/config` shows `caps.ui = true`, `caps.usb_otg = false`, and the walk is HOME, WI-FI, JOIN QR, RADIO, NODE (verified 2026-11-07). A Heltec V2 has no UI: `/api/ui` returns 404 and `caps.ui = false`.
+13. **Classic boards.** A T-Beam v1.2 boots with the UI: `/api/config` shows `caps.ui = true`, `caps.usb_otg = false`, and the walk is HOME, WI-FI, JOIN QR, RADIO, NODE (verified 2026-11-07). An SX127x board never shows TRACKER: its radio gives no IQ, so the decoder does not start. A Heltec V2 has no UI: `/api/ui` returns 404 and `caps.ui = false`.
+14. **TRACKER** (a firmware that decodes on the node). The walk ends with `tracker`; its rows agree with `/api/tracker` and `/api/sondehub` within a second; `ev=long` on it gives state `off` and no `ui: apply` line in `/api/log`. Run on a W12 on 2026-12-02, reading the rows through `/api/ui` (nobody looked at the panel): TRACKER was the sixth tap from HOME; the rows were right with the tracker off, decoding one frequency with nothing heard, after a replayed Horus recording (`HORUSV1-124  Horus v1`, `12370 m       5 s ago`, 3 frames) and with two frequencies (`decoding      2 freqs`); `ev=long` gave state `off`. Not checked there: the upload row in a state other than off, the GPS row with a fix, the overload row, and `/api/log` after the hold. While a recording is decoded flat out the UI task does not get to run and `/api/ui/press` times out.
 
 #### 15.9 Logging
 
@@ -1939,5 +2122,6 @@ Every effect logs one line to logbuf, for example `ui: apply ap_channel=11 (butt
 | Wi-Fi "auto" (AP down while a USB host is present) | A self-switching link adds flapping and a policy task. Possible later. |
 | Crash-loop safe mode | Separate feature. Possible later. |
 | Listen mode, profile, gain, ppm, AFC, IQ scale, TX power, country, brightness | The client and the web own them. Dimming is automatic. |
+| Tracker on/off, its frequencies and decoders, the upload, callsign and position, the GPS switch | Lists and text need the web page. TRACKER (§6.8) only shows their state. |
 | Random password on first boot | It would break the documented `sondefox` quick start on screenless boards. The W12 flags the default instead, one tap from HOME. |
 | Reverting web Wi-Fi changes when no client returns | The link rule already prevents lockout, and the new password is shown on the device and in the reply. |

@@ -18,17 +18,47 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "logbuf.h"
+#include "memstat.h"
 #include "lwip/sockets.h"
 #include "net.h"
 #include "net_usb.h"
 #include "rtltcp_server.h"
 #include "sdkconfig.h"
 #include "settings.h"
+#include "sondehub.h"
 #include "tracker.h"
 #include "ui_task.h"
 #include "ui_view.h"
 
 static const char *TAG = "http";
+
+// A buffer for one answer (free() it). From PSRAM where the board has some:
+// plain malloc() only ever takes internal RAM here, which is short on the
+// boards with a display and GNSS, and the page asks for several kilobytes of
+// status every second.
+static void *resp_buf(size_t cap)
+{
+    return heap_caps_malloc_prefer(cap, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_8BIT);
+}
+
+// A long answer, a piece at a time. lwIP copies what is being sent into
+// internal RAM, as much as its send buffer takes (32 KB here, for the SDR
+// stream): one send of the 30 KB page needs more than the boards with a
+// display have free, and fails; a piece is acknowledged and freed before many
+// more are queued.
+static esp_err_t send_pieces(httpd_req_t *req, const char *p, size_t len)
+{
+    while (len) {
+        const size_t n = len < 1400 ? len : 1400;
+        const esp_err_t err = httpd_resp_send_chunk(req, p, (ssize_t)n);
+        if (err != ESP_OK) {
+            return err;
+        }
+        p += n;
+        len -= n;
+    }
+    return httpd_resp_send_chunk(req, NULL, 0);
+}
 
 #if defined(CONFIG_FOXNODE_UI_TEST_API) && CONFIG_FOXNODE_UI_TEST_API
 #define UI_TEST_API 1
@@ -45,20 +75,64 @@ static const char INDEX_HTML[] =
     "body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 -apple-system,system-ui,sans-serif}"
     "main{max-width:640px;margin:0 auto;padding:16px}h1{font-size:20px;margin:4px 0 12px}"
     "h1 span{color:var(--acc)}section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:0 0 12px}"
-    "h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:0 0 8px}"
+    "h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:0 0 8px}h3{font-size:14px;margin:14px 0 4px}h2+h3{margin-top:0}"
     "dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0}dt{color:var(--mut)}dd{margin:0;font-variant-numeric:tabular-nums}"
     "label{display:block;margin:8px 0 2px;color:var(--mut);font-size:13px}"
     "input,select,button{font:inherit;width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}"
     "button{background:var(--acc);color:#fff;border:0;margin-top:10px;font-weight:600}"
-    ".row{display:flex;gap:8px}.row>*{flex:1}.ok{color:var(--ok)}.bad{color:var(--bad)}"
+    ".row{display:flex;gap:8px}.row>*{flex:1}.row>div{display:flex;flex-direction:column;justify-content:flex-end}.ok{color:var(--ok)}.bad{color:var(--bad)}"
     ".bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}"
     ".ban{border-color:var(--acc)}.note{color:var(--bad);font-size:13px;min-height:1em;margin-top:6px}"
     "canvas{width:100%;max-width:384px;image-rendering:pixelated;background:#000;border-radius:6px;display:block;margin:4px auto}"
+    ".sd{border-top:1px solid var(--line);padding:6px 0;margin-top:6px}#trk details{margin-top:8px}#trk summary{color:var(--mut);font-size:13px;cursor:pointer}"
     "small{color:var(--mut)}</style></head><body><main>"
     "<h1>SDR-FOX <span>node</span></h1>"
     "<section id=pend class=ban hidden><b id=pendt></b><button onclick=\"if(confirm('Restart now? Clients drop for a few seconds.'))post('/api/reboot')\">Restart now</button></section>"
     "<section><h2>Link</h2><dl id=link></dl></section>"
     "<section><h2>Signal</h2><div class=bar><i id=snrbar style=width:0></i></div><dl id=sig style=margin-top:8px></dl></section>"
+    "<section id=trk hidden><h2>Tracker</h2><dl id=trs></dl><div id=trl></div><div id=trb hidden><form id=tr>"
+    "<div class=row><div><label>Decode when no client is connected</label><select name=enabled><option value=1>On</option><option value=0>Off</option></select></div>"
+    "<div><label>Decoder runs on</label><select name=core><option value=0>Core 0 (with the network)</option><option value=1>Core 1 (with the radio)</option></select></div></div>"
+    "<label>Frequencies (MHz, separated by commas, up to 8)</label><input name=freqs maxlength=120 autocomplete=off autocapitalize=off spellcheck=false placeholder='404.000, 405.300'>"
+    "<div class=row><div><label>RS41</label><select name=rs41><option value=1>On</option><option value=0>Off</option></select></div>"
+    "<div><label>DFM, M10, M20</label><select name=others><option value=1>On</option><option value=0>Off</option></select></div>"
+    "<div id=afw hidden><label>iMet-1/4, SRS-C50</label><select name=afsk><option value=1>On</option><option value=0>Off</option></select></div></div>"
+    "<div id=amw hidden><div class=row><div><label>Horus Binary (amateur balloons)</label><select name=horus><option value=1>On</option><option value=0>Off</option></select></div>"
+    "<div><label>RTTY (openSTRATOkit)</label><select name=rtty><option value=1>On</option><option value=0>Off</option></select></div></div>"
+    "<small>They listen on the frequencies above. With more than one tune, a payload is heard only if its whole packet falls inside one stay: 2 to 10 s for Horus. Raise the stay under More settings.</small></div>"
+    "<details><summary>More settings</summary>"
+    "<div class=row><div><label>One tune covers frequencies within (Hz)</label><input name=span_hz inputmode=numeric></div>"
+    "<div><label>Stay on each tune for (ms)</label><input name=dwell_ms inputmode=numeric></div></div>"
+    "<div class=row><div><label>Channel width (Hz)</label><input name=bw_hz inputmode=numeric></div>"
+    "<div><label>Demodulator rate</label><select name=demod_96k><option value=0>About 50 kS/s</option><option value=1>About 96 kS/s (wide)</option></select></div></div>"
+    "<div class=row><div><label>DC notch in the channel</label><select name=dc_notch><option value=0>Off</option><option value=1>On</option></select></div>"
+    "<div><label>Load test: chains on the first frequency (0 = off)</label><input name=repeat inputmode=numeric></div></div></details>"
+    "<button>Apply</button><div class=note id=trn></div></form>"
+    "<div class=row><button onclick=tclear()>Forget the sondes, zero the counters</button></div>"
+    "<details><summary>Decode a recording (test)</summary><label>IQ file, 4 KB to 6 MB</label><input type=file id=rpf>"
+    "<div class=row><div><label>Format</label><select id=rpm><option value=cs16>int16 I/Q</option><option value=cu8>Unsigned 8-bit I/Q (rtl_sdr)</option></select></div>"
+    "<div><label>Its centre frequency (MHz)</label><input id=rpl inputmode=decimal></div></div>"
+    "<div class=row><div><label>Sample rate (S/s)</label><input id=rpr inputmode=numeric value=250000></div>"
+    "<div><label>Passes</label><input id=rpc inputmode=numeric value=1></div>"
+    "<div><label>Speed</label><select id=rpp><option value=0>Flat out</option><option value=1>Real time</option></select></div></div>"
+    "<div class=row><button onclick=rplay()>Upload and decode</button><button onclick=rstop()>Stop</button></div><div class=note id=rpx></div></details>"
+    "</div></section>"
+    "<section id=shb hidden><h2>SondeHub upload</h2><div id=shm class=note hidden></div><dl id=shs></dl><div id=shf hidden><form id=sh>"
+    "<div class=row><div><label>Upload the sondes decoded here</label><select name=upload><option value=1>On</option><option value=0>Off</option></select></div>"
+    "<div><label>Show this station on the SondeHub map</label><select name=listener><option value=1>On</option><option value=0>Off</option></select></div></div>"
+    "<div id=sha hidden><label>Amateur balloon payloads (Horus, RTTY), to SondeHub Amateur</label><select name=amateur><option value=1>Upload them too</option><option value=0>Keep them on the node</option></select></div>"
+    "<div class=row><div><label>Callsign (required; public)</label><input name=callsign maxlength=31 autocomplete=off autocapitalize=characters spellcheck=false></div>"
+    "<div><label>Antenna</label><input name=antenna maxlength=47 autocomplete=off></div></div>"
+    "<div id=shg hidden><label>Station position and time from</label><select name=gps><option value=0>The position typed in below</option><option value=1>The board's GPS (switches it on)</option></select></div>"
+    "<div class=row><div><label>Latitude (&deg;, north positive)</label><input name=lat autocomplete=off></div>"
+    "<div><label>Longitude (&deg;, east positive)</label><input name=lon autocomplete=off></div>"
+    "<div><label>Height (m)</label><input name=alt autocomplete=off></div></div>"
+    "<small>A position, typed in or from GPS, is sent with every upload and is public on SondeHub. Leave latitude and longitude empty to send none.</small>"
+    "<details><summary>More</summary><label>Radio, as SondeHub shows it</label><input name=radio maxlength=47 autocomplete=off>"
+    "<label>Contact e-mail for SondeHub's admins (optional)</label><input name=email maxlength=63 autocomplete=off autocapitalize=off spellcheck=false></details>"
+    "<button>Apply</button><div class=note id=shn></div></form>"
+    "<div class=row><button onclick=\"post('/api/sondehub','test=1').then(()=>setTimeout(utick,1500))\">Test the connection (sends nothing)</button><button onclick=\"location.href='/api/sondehub/last'\">Last upload as JSON</button><button id=shl hidden onclick=\"location.href='/api/sondehub/last?api=amateur'\">Last amateur upload as JSON</button><button id=shc hidden onclick=\"post('/api/sondehub','clock_ms='+Date.now()).then(utick)\">Set the clock from this browser (test build)</button></div>"
+    "</div></section>"
     "<section><h2>Receiver</h2><form id=rx>"
     "<label>Listen mode</label><select name=listen_mode><option value=0>Follow client centre</option>"
     "<option value=1>Fixed frequency</option><option value=2>Scan client span, lock strongest</option></select>"
@@ -73,15 +147,21 @@ static const char INDEX_HTML[] =
     "<div><label>IQ scale: 255 = auto, else int16 &gt;&gt; n</label><input name=iq_shift inputmode=numeric></div></div>"
     "<button>Apply</button><div class=note id=rxn></div></form>"
     "<div class=row><button onclick=\"post('/api/afc-reset')\">Reset AFC</button><button onclick=\"post('/api/rescan')\">Rescan</button></div></section>"
-    "<section><h2>Wi-Fi (applies now)</h2><form id=wifi>"
-    "<div id=apw><label>Access point</label><select name=ap_enabled><option value=1>On</option><option value=0>Off (USB is the only link)</option></select></div>"
+    "<section><h2>Wi-Fi (applies now)</h2><h3>The node's own network</h3><form id=wifi>"
+    "<div id=apw><label>Access point</label><select name=ap_enabled><option value=1>On</option><option value=0>Off (the node is reached over USB)</option></select></div>"
     "<div class=row><div><label>Name (empty = default)</label><input name=ap_ssid maxlength=32></div>"
-    "<div><label>Channel</label><select name=ap_channel>"
+    "<div><label id=chl>Channel</label><select name=ap_channel>"
     "<option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option>"
     "<option>8</option><option>9</option><option>10</option><option>11</option></select></div></div>"
     "<label>Password (8-63 characters)</label><input name=ap_pass autocomplete=off autocapitalize=off spellcheck=false minlength=8 maxlength=63>"
     "<small id=defpw></small>"
-    "<div class=row><button>Apply</button><button type=button onclick=newpw()>New random password</button></div><div class=note id=wifin></div></form></section>"
+    "<div class=row><button>Apply</button><button type=button onclick=newpw()>New random password</button></div><div class=note id=wifin></div></form>"
+    "<div id=upl hidden><h3>Joining another network, for internet</h3><dl id=ups></dl><form id=ul>"
+    "<div class=row><div><label>Join a network</label><select name=enabled><option value=1>On</option><option value=0>Off</option></select></div>"
+    "<div><label>That network's name</label><input name=ssid maxlength=32 autocomplete=off autocapitalize=off spellcheck=false></div></div>"
+    "<label>That network's password</label><input name=pass id=ulp type=password maxlength=63 autocomplete=new-password>"
+    "<small id=ulh></small>"
+    "<div class=row><button>Apply</button><button type=button onclick=ulopen()>Forget the password (open network)</button></div><div class=note id=uln></div></form></div></section>"
     "<section><h2>Hardware (restart to apply)</h2><form id=hw>"
     "<label>Front end</label><select name=frontend><option value=0>SX127x radio</option>"
     "<option value=1>Test generator (resynthesis path)</option><option value=2>Test generator (native IQ path)</option>"
@@ -95,17 +175,18 @@ static const char INDEX_HTML[] =
     "<option value=30>5 min</option><option value=0>never</option></select></section>"
     "<section><h2>Maintenance</h2><div class=row><button onclick=\"if(confirm('Restart with the USB port as a serial port for one boot (to flash with esptool)?'))post('/api/usb-serial')\">USB serial for flashing</button>"
     "<button onclick=\"location.href='/api/log'\">Recent log</button></div></section>"
-    "<small>rtl_tcp on port 1234 &middot; <a href=/api/status>status JSON</a></small>"
+    "<small>rtl_tcp on port 1234 &middot; <a href=/api/status>status JSON</a> &middot; <a href=/api/tracker>tracker JSON</a> &middot; <a href=/api/sondehub>upload JSON</a></small>"
     "</main><script>"
-    "const $=s=>document.querySelector(s);let C={};"
+    "const $=s=>document.querySelector(s);let C={},W={},U=null,T=null,B=null,Bu=null,Bs=null,Td=-1,To=0,up=0;"
     "function dl(el,rows){el.innerHTML=rows.map(r=>'<dt>'+r[0]+'</dt><dd>'+r[1]+'</dd>').join('')}"
     "function mhz(h){return (h/1e6).toFixed(4)+' MHz'}"
     "function esc(t){return String(t).replace(/[&<>\"]/g,c=>'&#'+c.charCodeAt(0)+';')}"
     "async function post(u,body){let j={};try{const r=await fetch(u,{method:'POST',body:body||''});j=await r.json()}catch(e){j={ok:false,note:'no answer'}}tick();return j}"
     "async function press(ms){await post('/api/ui/press','ms='+ms)}"
-    "async function tick(){try{const s=await (await fetch('/api/status')).json();const w=s.wifi||{},b=s.battery;"
+    "async function tick(){try{const s=await (await fetch('/api/status')).json();const w=s.wifi||{},b=s.battery;W=w;"
     "dl($('#link'),[['Client',s.client?'<b class=ok>'+esc(s.peer)+'</b> ('+(s.client_link=='usb'?'USB':'Wi-Fi')+')':'<span class=bad>none</span>'],"
-    "['Wi-Fi',w.up?'<b class=ok>'+esc(s.ssid)+'</b> ch '+w.channel+' &middot; '+w.stations+' joined'+(w.forced?' (on for this boot only)':''):'<span class=bad>off</span>'],"
+    "['Own Wi-Fi',w.up?'<b class=ok>'+esc(s.ssid)+'</b> ch '+w.channel+' &middot; '+w.stations+' joined'+(w.forced?' (on for this boot only)':''):'<span class=bad>off</span>'],"
+    "...(U&&U.built&&U.enabled?[['Uplink',U.state=='up'?'<b class=ok>'+esc(U.ssid)+'</b> '+U.rssi+' dBm':'<span class=bad>'+esc(U.state.replace(/-/g,' '))+'</span>']]:[]),"
     "['USB network',s.usb.mode=='off'?(s.usb.serial_once?'serial (1 boot, for flashing)':s.usb.failed?'<b class=bad>start failed</b>':'off'):(s.usb.mounted?(s.usb.suspended?s.usb.mode.toUpperCase()+' suspended (host asleep or unplugged)':'<b class=ok>'+s.usb.mode.toUpperCase()+' up</b>, node '+s.usb.ip):s.usb.mode.toUpperCase()+', no host')],"
     "...(b?[['Battery',(b.mv/1000).toFixed(2)+' V'+(b.charging?' (USB power / charging)':b.pct>=0?' &middot; '+b.pct+'%':'')+(b.calibrated?'':' ?')]]:[]),"
     "['Throughput',s.mbit_s.toFixed(2)+' Mbit/s'],['Rate',(s.rate_hz/1e3)+' kS/s'+(s.rate_too_high?' <b class=bad>too high: this node gives '+(s.max_rate_hz/1e3)+' kS/s, so most of the stream is lost. Set the client to '+(s.max_rate_hz/1e3)+' kHz.</b>':'')],"
@@ -143,7 +224,71 @@ static const char INDEX_HTML[] =
     "const g=$('#cv').getContext('2d'),im=g.createImageData(128,64);for(let y=0;y<64;y++)for(let x=0;x<128;x++){const on=a[(y>>3)*128+x]>>(y&7)&1,i=(y*128+x)*4;"
     "if(on){if(y<16){im.data[i]=255;im.data[i+1]=210;im.data[i+2]=40}else{im.data[i]=80;im.data[i+1]=170;im.data[i+2]=255}}im.data[i+3]=255}"
     "g.putImageData(im,0,0)}catch(e){}}setTimeout(mirror,500)}"
-    "let n=0;load();tick();mirror();setInterval(()=>{tick();if(++n%10==0&&clean())load()},1000)</script></body></html>";
+    "function fq(h){return (h/1e6).toFixed(6).replace(/0{1,3}$/,'')}"
+    "function nv(v,d,u){return v==null?'':v.toFixed(d)+u}"
+    "function pc(x){return (x*100).toFixed(0)+'%'}"
+    "function tval(t,k){return k=='freqs'?t.freqs.map(fq).join(', '):String(t[k])}"
+    "function tch(){const d=new URLSearchParams();if(B)for(const el of $('#tr').elements){if(el.name in B&&B[el.name]!==el.value)d.set(el.name,el.value)}return d}"
+    "async function ttick(){let t;try{t=await (await fetch('/api/tracker')).json()}catch(e){return}"
+    "$('#trk').hidden=false;const ok=t.built&&t.running;$('#trb').hidden=!ok;"
+    "if(!ok){dl($('#trs'),[['State',!t.built?'not in this firmware: it was built without the decoder':t.no_iq?'<b class=bad>no raw IQ from this front end: the tracker needs the LR2021</b>':'<b class=bad>not started: see the log</b>']]);$('#trl').innerHTML='';return}"
+    "T=t;const nb={};for(const el of $('#tr').elements){if(el.name&&el.name in t){const v=tval(t,el.name);if(!B||el.value===B[el.name])el.value=v;nb[el.name]=v}}B=nb;"
+    "$('#afw').hidden=!t.has_afsk;$('#amw').hidden=!t.has_amateur;const st=t.stats,rp=t.replay,m=t.groups.length>1,live=t.state=='decoding',cps=rp.state=='running'?rp.cycles_per_sample:st.cycles_per_sample,dd=Td<0?0:st.dropped_samples-Td;Td=st.dropped_samples;if(st.shedding||dd>0)To=Date.now();"
+    "dl($('#trs'),[['State',rp.state=='running'?'decoding a recording (pass '+Math.min(rp.loop+1,rp.loops)+' of '+rp.loops+')':t.state=='off'?'off'"
+    ":t.state=='idle'?'<span class=bad>on, with nothing to decode: it needs a frequency and a decoder</span>':t.state=='sdr-client'?'paused: an SDR client has the radio'"
+    ":'<b class=ok>decoding</b>'],"
+    "...(t.groups.length?[['Listening',t.groups.map(g=>(m&&g.active?'<b>':'')+g.chains.map(c=>'<span'+(live&&c.locked&&c.since_valid_s<5?' class=ok':'')+'>'+fq(c.hz)+'</span>').join(', ')+' MHz'+(m&&g.active?' (now)</b>':'')).join('<br>')]]:[]),"
+    "['Decoder load','<span'+(st.task_cpu>.85?' class=bad':'')+'>'+pc(st.task_cpu)+' of core '+t.core+'</span> (core 0 at '+pc(st.core0_load)+', core 1 at '+pc(st.core1_load)+')'+(cps>0?' &middot; '+cps.toFixed(0)+' cycles/sample':'')],"
+    "['Frames',st.frames+' &middot; buffer '+pc(st.ring_fill/st.ring_pairs)+' full, peak '+pc(st.ring_peak/st.ring_pairs)],"
+    "['Input lost',(Date.now()-To<10000?'<b class=bad>Overloaded: more to decode than one core carries.</b> ':'')+(st.dropped_samples/(st.rate_hz||250000)).toFixed(1)+' s in '+st.overruns+' overrun'+(st.overruns==1?'':'s')],"
+    "...(rp.state=='done'?[['Recording',rp.frames+' frames from '+rp.signal_s.toFixed(1)+' s of signal, '+rp.x_realtime.toFixed(2)+'&times; real time, '+rp.cycles_per_sample.toFixed(0)+' cycles/sample']]"
+    ":rp.state=='no-frequency-in-span'?[['Recording','<span class=bad>not decoded: the tracker must be on, with a decoder and a frequency inside the recording</span>']]:[])]);"
+    "$('#trl').innerHTML=t.sondes.map(s=>'<div class=sd'+(s.age_s>10?' style=opacity:.5':'')+'><b>'+esc(s.serial||'no serial yet')+'</b>'+(s.confirmed||!s.serial?'':' ?')+' '+esc(s.subtype||s.type)+' &middot; '+fq(s.hz)+' MHz &middot; frame '+s.frame+' ('+s.frames+' decoded) &middot; '"
+    "+(s.age_s<100?s.age_s.toFixed(1)+' s':(s.age_s/60).toFixed(0)+' min')+' ago<br><small>'+[s.lat!=null&&s.lon!=null?s.lat.toFixed(5)+', '+s.lon.toFixed(5):'',nv(s.alt_m,0,' m'),s.climb_mps!=null?'climb '+s.climb_mps.toFixed(1)+' m/s':'',"
+    "s.speed_mps!=null?s.speed_mps.toFixed(1)+' m/s'+(s.heading_deg!=null?' at '+s.heading_deg.toFixed(0)+'&deg;':''):'',nv(s.temp_c,1,' &deg;C'),nv(s.rh_pct,0,'% RH'),nv(s.press_hpa,1,' hPa'),nv(s.batt_v,1,' V'),s.sats>0?s.sats+' sats':'']"
+    ".filter(x=>x).join(' &middot; ')+'</small></div>').join('')||(t.state=='decoding'&&rp.state!='running'?'<small>No sonde heard yet.</small>':'')}"
+    "$('#tr').onsubmit=async e=>{e.preventDefault();const d=tch();if(!d.toString()){$('#trn').textContent='No changes.';return}"
+    "const j=await post('/api/tracker',d);$('#trn').textContent=j.ok?'Saved.':(j.note||'not saved');if(j.ok)B=null;ttick()};"
+    "async function tclear(){if(!confirm('Forget the sondes heard and zero the counters?'))return;await post('/api/tracker','clear=1');Td=-1;To=0;ttick()}"
+    "async function rplay(){if(up)return;const f=$('#rpf').files[0],n=$('#rpx'),v=+$('#rpl').value,lo=Math.round(v<1e5?v*1e6:v),rs=$('#rpr').value.trim(),cs=$('#rpc').value.trim(),rate=rs?Math.round(+rs):250000,loops=cs?Math.round(+cs):1;if(!f){n.textContent='Choose a file first.';return}"
+    "if(f.size<4096||f.size>6291456){n.textContent='The node takes recordings of 4 KB to 6 MB.';return}if(!(lo>0)){n.textContent='Give the centre frequency of the recording.';return}if(!(rate>=48000)){n.textContent='The sample rate is in samples per second, 48000 or more.';return}if(!(loops>=1&&loops<=1000)){n.textContent='Passes: 1 to 1000.';return}"
+    "if(T&&!T.groups.length){n.textContent='Turn the tracker on first, with a decoder and a frequency inside the recording: a recording is decoded with the tracker settings.';return}"
+    "n.textContent='Uploading...';up=1;let j;try{j=await (await fetch('/api/tracker/replay?fmt='+$('#rpm').value+'&lo='+lo+'&rate='+rate+'&loops='+loops+'&pace='+$('#rpp').value,{method:'POST',body:f})).json()}"
+    "catch(e){j={ok:false,note:'upload failed'}}up=0;n.textContent=j.ok?'Decoding: the result appears above, under Recording.':(j.note||'not started');ttick()}"
+    "async function rstop(){await post('/api/tracker/replay?stop=1');ttick()}"
+    "function fset(f,o,b){const nb={};for(const el of f.elements){if(el.name&&el.name in o){const v=o[el.name]==null?'':String(o[el.name]);if(!b||el.value===b[el.name])el.value=v;nb[el.name]=v}}return nb}"
+    "function fdiff(f,b){const d=new URLSearchParams();if(b)for(const el of f.elements){if(el.name in b&&b[el.name]!==el.value)d.set(el.name,el.value)}return d}"
+    "async function utick(){let u,h;try{u=await (await fetch('/api/uplink')).json();h=await (await fetch('/api/sondehub')).json()}catch(e){return}"
+    "U=u;$('#upl').hidden=!u.built;if(u.built){const j=u.enabled&&W.up;$('#chl').textContent='Channel'+(j?u.state=='up'?' (now '+u.channel+': it follows the joined network; this one applies when not joined)':' (the joined network\\'s is used while joined)':'');$('#ulh').textContent='For SondeHub uploads and the clock. '+(W.up?'While joined, the node\\'s own network moves to that network\\'s channel: devices on it see one short interruption. ':'The node\\'s own network is off, so Wi-Fi is used for this alone. ')+'This page and the SDR stream are never offered on the joined network.';Bu=fset($('#ul'),{enabled:u.enabled,ssid:u.ssid,pass:''},Bu);$('#ulp').placeholder=u.pass_set?'saved (leave empty to keep it)':'none saved';"
+    "const why={2:'the network dropped the node',15:'wrong password?',200:'signal lost',201:'network not found',202:'wrong password?',204:'wrong password?',210:'network not found with that security'}[u.last_reason]||(u.last_reason?'reason '+u.last_reason:'');"
+    "dl($('#ups'),[['State',u.state=='up'?'<b class=ok>connected</b> to '+esc(u.ssid)+' &middot; '+u.ip+' &middot; '+u.rssi+' dBm &middot; channel '+u.channel:u.state=='connecting'?'connecting to '+esc(u.ssid)"
+    ":u.state=='deferred'?'waiting: an SDR client is streaming over the node\\'s Wi-Fi, and joining would interrupt it'"
+    ":u.state=='waiting'?'<span class=bad>not connected</span>'+(why?' ('+why+')':'')+': next try in '+u.retry_in_s+' s':u.state=='no-address'?'joined, waiting for an address'"
+    ":u.state=='address-conflict'?'<b class=bad>that network uses the same addresses as the node itself (192.168.4.x or 192.168.7.x): not usable</b>':u.state=='no-network-name'?'on, but no network name is set':'off']])}"
+    "$('#shb').hidden=!h.built;if(!h.built)return;$('#shf').hidden=!h.running;if(!h.running){dl($('#shs'),[['State','<b class=bad>not started: see the log</b>']]);return}"
+    "Bs=fset($('#sh'),h,Bs);$('#shg').hidden=!h.has_gps;$('#sha').hidden=$('#shl').hidden=!h.has_amateur;$('#shc').hidden=!h.mock;$('#shm').hidden=!h.mock;$('#shm').textContent=h.mock?'TEST BUILD: uploads go to '+h.server+', a stand-in server, never to SondeHub.':'';"
+    "const st=h.stats,q=h.queue,g=h.gnss,sk=Object.entries(h.skips).map(([k,v])=>k.replace(/_/g,' ')+' '+v).join(', '),"
+    "sent=a=>a.uploaded+' frames in '+a.requests+' requests'+(a.http?' &middot; last '+(a.last_s!=null?a.last_s+' s ago, ':'')+'HTTP '+a.http+', '+a.entries+' frames, '+a.sent_bytes+' bytes':'')+(a.held?' &middot; <span class=bad>waiting before the next try</span>':''),hn=h.horus_names;"
+    "dl($('#shs'),[['State',{ready:'<b class=ok>uploading</b>',off:'off','no-callsign':'needs a callsign','no-clock':'<span class=bad>waiting for the time (from a time server over the uplink, or GPS)</span>',"
+    "'no-uplink':'<span class=bad>no internet: the uplink is not connected</span>',backoff:'waiting before the next try, after an error','no-release-version':'<b class=bad>this build is not a release: it does everything but upload (docs/SONDEHUB.md)</b>','no-agreed-name':'<b class=bad>this build has no software name agreed with SondeHub: it does everything but upload (docs/SONDEHUB.md)</b>',"
+    "'bad-address':'<b class=bad>upload address refused: see the log</b>'}[h.state]||esc(h.state)],['Uploads as',(h.software_name?esc(h.software_name+' '+(h.software_version||'(not a release)')):'no name set')+' to '+esc(h.server)],"
+    "['Clock',h.clock=='none'?'not set':new Date(h.clock_ms).toISOString().slice(0,19).replace('T',' ')+' UTC ('+({sntp:'time server',gps:'GPS',test:'set by hand'}[h.clock])+')'],"
+    "...(g?[['GPS',!g.enabled?'off':!g.seen?'<span class=bad>on, but no module answers</span>':g.fix?'<b class=ok>fix</b>, '+g.sats+' satellites':'searching ('+g.sentences+' sentences heard)']]:[]),"
+    "['Sent',sent(h.apis.sondes)],...(h.amateur||h.apis.amateur.requests?[['Sent, amateur',sent(h.apis.amateur)]]:[]),"
+    "...(h.amateur&&h.upload&&T&&T.enabled&&T.horus?[['Horus names',{none:'not fetched yet: Horus v1 and v2 payloads stay on the node until they are (it needs the uplink)',fetching:'fetching...',loaded:T.horus_ids>0?T.horus_ids+' payload numbers have a name':T.horus_ids<0?'<span class=bad>fetched, but the decoder refused the list (see the log): Horus v1 and v2 payloads stay on the node</span>':'fetched',failed:'<span class=bad>not fetched ('+esc(hn.error)+'): Horus v1 and v2 payloads stay on the node; next try within 10 minutes</span>'}[hn.state]]]:[]),"
+    "['Waiting',q.pending+' frames'+(st.expired?' &middot; '+st.expired+' grew too old unsent':'')+(st.rejected?' &middot; '+st.rejected+' refused by the server':'')+(q.handoff_dropped?' &middot; '+q.handoff_dropped+' dropped':'')],"
+    "['Held back',(st.offered-st.admitted)+' of '+st.offered+' decoded'+(sk?': '+esc(sk):'')],...(h.last.error?[['Last problem','<span class=bad>'+esc(h.last.error)+'</span>']]:[]),"
+    "...(h.link_test.state!='none'?[['Connection test',{running:'running...',ok:'<b class=ok>reached the server</b> in '+h.link_test.ms+' ms (certificate checked; nothing sent)',failed:'<b class=bad>failed</b> after '+h.link_test.ms+' ms: '+esc(h.link_test.error)}[h.link_test.state]]]:[]),"
+    "...(h.listener?[['Station record',h.station.puts?h.station.ok+' of '+h.station.puts+' sent (HTTP '+h.station.http+')':'not sent yet']]:[])])}"
+    "$('#sh').onsubmit=async e=>{e.preventDefault();const d=fdiff(e.target,Bs);if(!d.toString()){$('#shn').textContent='No changes.';return}"
+    "if(d.get('upload')=='1'&&!confirm('Uploads are public: decoded sonde telemetry, your callsign and any station position go to SondeHub. Switch upload on?'))return;"
+    "if(d.get('amateur')=='1'&&!confirm('Amateur payloads decoded here will go to SondeHub Amateur (amateur.sondehub.org), public like the rest. For the names of Horus v1 and v2 payloads the node fetches a list from github.com. Upload them too?'))return;"
+    "const j=await post('/api/sondehub',d);$('#shn').textContent=j.ok?'Saved.':(j.note||'not saved');if(j.ok)Bs=null;utick()};"
+    "async function ulsend(d){if(C.via=='wifi'&&!confirm('The node\\'s Wi-Fi restarts or changes channel, and this browser may drop for a moment. Continue?'))return;"
+    "const j=await post('/api/uplink',d);$('#uln').textContent=j.ok?'Saved.':(j.note||'not saved');if(j.ok){$('#ulp').value='';Bu=null}setTimeout(utick,1500)}"
+    "$('#ul').onsubmit=e=>{e.preventDefault();const d=fdiff(e.target,Bu);if(!d.toString()){$('#uln').textContent='No changes.';return}ulsend(d)};"
+    "function ulopen(){if(!confirm('Forget the saved password? The network is then joined as an open one.'))return;const d=fdiff($('#ul'),Bu);d.delete('pass');d.set('pass_clear','1');ulsend(d)}"
+    "let n=0;load();tick();ttick();utick();mirror();setInterval(()=>{if(up)return;tick();ttick();if(++n%3==0)utick();if(n%10==0&&clean())load()},1000)</script></body></html>";
 
 // DNS rebinding and CSRF: answer only requests addressed to the node by one
 // of its own names, and refuse cross-site POSTs. Non-browser clients send no
@@ -155,8 +300,38 @@ static bool host_allowed(const char *h)
     return !strcasecmp(h, "192.168.4.1") || !strcasecmp(h, "192.168.7.1") || !strcasecmp(h, mdns);
 }
 
+// The address the request came in on, host byte order; 0: not IPv4.
+static uint32_t req_local_ip(httpd_req_t *req)
+{
+    // httpd listens on an IPv6 socket when lwIP has IPv6, so an IPv4 client
+    // shows up as an IPv4-mapped address (::ffff:a.b.c.d).
+    struct sockaddr_storage ss;
+    socklen_t len = sizeof(ss);
+    uint32_t v4 = 0;
+    if (getsockname(httpd_req_to_sockfd(req), (struct sockaddr *)&ss, &len) == 0) {
+        if (ss.ss_family == AF_INET) {
+            v4 = ntohl(((struct sockaddr_in *)&ss)->sin_addr.s_addr);
+        }
+#if LWIP_IPV6
+        else if (ss.ss_family == AF_INET6) {
+            const uint8_t *b = ((struct sockaddr_in6 *)&ss)->sin6_addr.s6_addr;
+            static const uint8_t mapped[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff};
+            if (!memcmp(b, mapped, sizeof(mapped))) {
+                v4 = (uint32_t)b[12] << 24 | (uint32_t)b[13] << 16 | (uint32_t)b[14] << 8 | b[15];
+            }
+        }
+#endif
+    }
+    return v4;
+}
+
 static bool req_ok(httpd_req_t *req, bool post)
 {
+    // The page has no login: it answers on the node's own access point and
+    // USB network only, never on the uplink (someone else's network).
+    if (net_uplink_active() && !net_local_is_own(req_local_ip(req))) {
+        return false;
+    }
     char v[96];
     esp_err_t e = httpd_req_get_hdr_value_str(req, "Host", v, sizeof(v));
     if (e == ESP_OK) {
@@ -202,33 +377,14 @@ static esp_err_t forbidden(httpd_req_t *req)
 // 192.168.7.0/24), so the page can warn before cutting its own Wi-Fi.
 static const char *req_link(httpd_req_t *req)
 {
-    // httpd listens on an IPv6 socket when lwIP has IPv6, so an IPv4 client
-    // shows up as an IPv4-mapped address (::ffff:a.b.c.d).
-    struct sockaddr_storage ss;
-    socklen_t len = sizeof(ss);
-    uint32_t v4 = 0;
-    if (getsockname(httpd_req_to_sockfd(req), (struct sockaddr *)&ss, &len) == 0) {
-        if (ss.ss_family == AF_INET) {
-            v4 = ntohl(((struct sockaddr_in *)&ss)->sin_addr.s_addr);
-        }
-#if LWIP_IPV6
-        else if (ss.ss_family == AF_INET6) {
-            const uint8_t *b = ((struct sockaddr_in6 *)&ss)->sin6_addr.s6_addr;
-            static const uint8_t mapped[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff};
-            if (!memcmp(b, mapped, sizeof(mapped))) {
-                v4 = (uint32_t)b[12] << 24 | (uint32_t)b[13] << 16 | (uint32_t)b[14] << 8 | b[15];
-            }
-        }
-#endif
-    }
-    return (v4 & 0xFFFFFF00u) == 0xC0A80700u ? "usb" : "wifi";
+    return (req_local_ip(req) & 0xFFFFFF00u) == 0xC0A80700u ? "usb" : "wifi";
 }
 
 static esp_err_t h_index(httpd_req_t *req)
 {
     GUARD_GET(req);
     httpd_resp_set_type(req, "text/html");
-    return httpd_resp_send(req, INDEX_HTML, sizeof(INDEX_HTML) - 1);
+    return send_pieces(req, INDEX_HTML, sizeof(INDEX_HTML) - 1);
 }
 
 static void json_str(char *out, size_t cap, const char *in)
@@ -284,7 +440,7 @@ static esp_err_t h_status(httpd_req_t *req)
     char ssid_json[80];
     json_str(ssid_json, sizeof(ssid_json), net_ssid());
     const size_t cap = 4096;
-    char *buf = malloc(cap);
+    char *buf = resp_buf(cap);
     if (!buf) {
         return httpd_resp_send_500(req);
     }
@@ -353,7 +509,7 @@ static esp_err_t h_status(httpd_req_t *req)
     }
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    esp_err_t err = httpd_resp_send(req, buf, n);
+    esp_err_t err = send_pieces(req, buf, (size_t)n);
     free(buf);
     return err;
 }
@@ -681,17 +837,38 @@ static esp_err_t h_rescan(httpd_req_t *req)
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
+// GET /api/mem: the heaps and what each start-up step left; with ?tasks=1
+// every task's stack as well (that list briefly stops both cores: see
+// memstat.h).
+static esp_err_t h_mem(httpd_req_t *req)
+{
+    GUARD_GET(req);
+    char q[24], v[4];
+    const bool tasks = httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
+                       httpd_query_key_value(q, "tasks", v, sizeof(v)) == ESP_OK && v[0] == '1';
+    char *buf = resp_buf(6144);
+    if (!buf) {
+        return httpd_resp_send_500(req);
+    }
+    const size_t n = memstat_json(buf, 6144, tasks);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    const esp_err_t err = send_pieces(req, buf, n);
+    free(buf);
+    return err;
+}
+
 static esp_err_t h_log(httpd_req_t *req)
 {
     GUARD_GET(req);
-    char *buf = malloc(8192);
+    char *buf = resp_buf(8192);
     if (!buf) {
         return httpd_resp_send_500(req);
     }
     size_t n = logbuf_copy(buf, 8192);
     httpd_resp_set_type(req, "text/plain; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    esp_err_t err = httpd_resp_send(req, buf, (ssize_t)n);
+    esp_err_t err = send_pieces(req, buf, n);
     free(buf);
     return err;
 }
@@ -702,15 +879,15 @@ static esp_err_t h_log(httpd_req_t *req)
 static esp_err_t h_tracker_get(httpd_req_t *req)
 {
     GUARD_GET(req);
-    char *buf = malloc(8192);
+    char *buf = resp_buf(8192);
     if (!buf) {
         return httpd_resp_send_500(req);
     }
     size_t n = tracker_json(buf, 8192);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    esp_err_t err = httpd_resp_send(req, buf, (ssize_t)n);
-    free(buf);
+    esp_err_t err = send_pieces(req, buf, n);
+    heap_caps_free(buf);
     return err;
 }
 
@@ -721,6 +898,9 @@ static esp_err_t h_tracker_post(httpd_req_t *req)
 {
     GUARD_POST(req);
     static char body[512]; // httpd runs one handler at a time
+    if (req->content_len >= sizeof(body)) {
+        return send_json(req, "400 Bad Request", "{\"ok\":false,\"note\":\"request too long\"}");
+    }
     if (read_body(req, body, sizeof(body)) < 0) {
         return httpd_resp_send_500(req);
     }
@@ -728,17 +908,19 @@ static esp_err_t h_tracker_post(httpd_req_t *req)
         return send_json(req, "501 Not Implemented",
                          "{\"ok\":false,\"note\":\"this firmware was built without the decoder\"}");
     }
-    static const char *const keys[] = {"enabled", "rs41", "others", "core", "demod_96k", "dc_notch",
-                                       "repeat", "dwell_ms", "bw_hz", "span_hz", "freqs"};
+    static const char *const keys[] = {"enabled", "rs41",   "others",   "afsk",  "horus",   "rtty", "core",
+                                       "demod_96k", "dc_notch", "repeat", "dwell_ms", "bw_hz", "span_hz", "freqs"};
     tracker_config_t cfg;
     tracker_get_config(&cfg);
     char v[160];
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
-        if (httpd_query_key_value(body, keys[i], v, sizeof(v)) != ESP_OK) {
+        const esp_err_t found = httpd_query_key_value(body, keys[i], v, sizeof(v));
+        if (found == ESP_ERR_NOT_FOUND) {
             continue;
         }
-        url_decode(v);
-        if (tracker_edit(&cfg, keys[i], v) != ESP_OK) {
+        // A value too long for `v`, or with a broken %-escape, is a bad value,
+        // not an absent key.
+        if (found != ESP_OK || !url_decode(v) || tracker_edit(&cfg, keys[i], v) != ESP_OK) {
             char reply[96];
             snprintf(reply, sizeof(reply), "{\"ok\":false,\"note\":\"bad value for %s\"}", keys[i]);
             return send_json(req, "400 Bad Request", reply);
@@ -790,12 +972,25 @@ static esp_err_t h_tracker_replay(httpd_req_t *req)
         pace = v[0] == '1';
     }
     const size_t len = req->content_len;
-    if (!tracker_built() || lo == 0 || len < 4096 || len > 7u * 1024 * 1024 || loops == 0 || loops > 1000) {
-        return send_json(req, "400 Bad Request",
-                         "{\"ok\":false,\"note\":\"needs the decoder, lo=<Hz> and a body of 4 KB to 7 MB\"}");
+    const char *bad = !tracker_built() ? "this firmware was built without the decoder"
+                      : lo == 0 ? "lo=<Hz>, the recording's centre frequency, is required"
+                      : len < 4096 || len > 7u * 1024 * 1024 ? "the recording must be 4 KB to 7 MB"
+                      : loops == 0 || loops > 1000 ? "loops must be 1 to 1000"
+                      : rate < 48000 ? "rate must be 48000 S/s or more"
+                      : NULL;
+    if (bad) {
+        char reply[112];
+        snprintf(reply, sizeof(reply), "{\"ok\":false,\"note\":\"%s\"}", bad);
+        return send_json(req, "400 Bad Request", reply);
     }
     tracker_replay_stop(); // also frees the previous recording: two do not fit
     uint8_t *data = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (data && heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < tracker_replay_reserve()) {
+        // The decoders it would run through still need their own memory.
+        heap_caps_free(data);
+        return send_json(req, "507 Insufficient Storage",
+                         "{\"ok\":false,\"note\":\"too large to decode with these settings: a shorter recording, or fewer frequencies or decoders\"}");
+    }
     if (!data) {
         return send_json(req, "507 Insufficient Storage", "{\"ok\":false,\"note\":\"no PSRAM for the recording\"}");
     }
@@ -817,11 +1012,274 @@ static esp_err_t h_tracker_replay(httpd_req_t *req)
     }
     esp_err_t err = tracker_replay(data, len & ~(size_t)3, fmt, rate, lo, loops, pace);
     if (err != ESP_OK) {
-        return send_json(req, "409 Conflict", "{\"ok\":false,\"note\":\"replay not started\"}");
+        return send_json(req, "409 Conflict",
+                         err == ESP_ERR_INVALID_STATE ? "{\"ok\":false,\"note\":\"the tracker is not running\"}"
+                         : err == ESP_ERR_TIMEOUT     ? "{\"ok\":false,\"note\":\"the replay before this one did not stop\"}"
+                                                      : "{\"ok\":false,\"note\":\"replay not started\"}");
     }
     ESP_LOGI(TAG, "tracker replay: %u bytes, LO %lu Hz, %lu loop(s)%s", (unsigned)len, (unsigned long)lo,
              (unsigned long)loops, pace ? ", real time" : "");
     return send_json(req, NULL, "{\"ok\":true}");
+}
+
+// ------------------------------------------------- uplink and SondeHub API
+
+// GET /api/uplink: the Wi-Fi client's settings (never its password) and state.
+static esp_err_t h_uplink_get(httpd_req_t *req)
+{
+    GUARD_GET(req);
+    net_uplink_status_t u;
+    net_uplink_status(&u);
+    char ssid[140], buf[480];
+    json_str(ssid, sizeof(ssid), u.ssid);
+    snprintf(buf, sizeof(buf),
+             "{\"built\":%s,\"enabled\":%d,\"ssid\":\"%s\",\"pass_set\":%s,\"state\":\"%s\",\"ip\":\"%s\","
+             "\"rssi\":%d,\"channel\":%u,\"fails\":%u,\"last_reason\":%u,\"retry_in_s\":%lu,\"clock_set\":%s}",
+             u.built ? "true" : "false", u.enabled, ssid, u.pass_set ? "true" : "false", u.state, u.ip, u.rssi,
+             u.channel, u.fails, u.last_reason, (unsigned long)u.retry_in_s, u.clock_set ? "true" : "false");
+    return send_json(req, NULL, buf);
+}
+
+// Joining or leaving a network restarts Wi-Fi: after the reply, like a
+// change to the access point.
+static void uplink_apply_task(void *arg)
+{
+    vTaskDelay(pdMS_TO_TICKS(500));
+    if (arg) {
+        rtltcp_server_kick(RTLTCP_LINK_WIFI); // the access point restarts with the mode
+    }
+    net_ap_apply();
+    vTaskDelete(NULL);
+}
+
+// POST /api/uplink: enabled, ssid, pass (left out or empty: the saved one
+// stays), pass_clear=1 (an open network). The body, the value buffer and the
+// settings copy hold the password: the caller wipes all three on every path.
+static esp_err_t uplink_post(httpd_req_t *req, char *body, size_t body_cap, char *v, size_t vcap,
+                             net_uplink_config_t *c)
+{
+    if (req->content_len >= body_cap) {
+        return send_json(req, "400 Bad Request", "{\"ok\":false,\"note\":\"request too long\"}");
+    }
+    if (read_body(req, body, body_cap) < 0) {
+        return httpd_resp_send_500(req);
+    }
+    if (!net_uplink_built()) {
+        return send_json(req, "501 Not Implemented", "{\"ok\":false,\"note\":\"this board has no uplink\"}");
+    }
+    net_uplink_get(c);
+    const uint8_t was = c->enabled;
+    esp_err_t f = httpd_query_key_value(body, "enabled", v, vcap);
+    if (f != ESP_ERR_NOT_FOUND) {
+        if (f != ESP_OK || (v[0] != '0' && v[0] != '1') || v[1]) {
+            return send_json(req, "400 Bad Request", "{\"ok\":false,\"note\":\"bad value for enabled\"}");
+        }
+        c->enabled = (uint8_t)(v[0] - '0');
+    }
+    f = httpd_query_key_value(body, "ssid", v, vcap);
+    if (f != ESP_ERR_NOT_FOUND) {
+        if (f != ESP_OK || !url_decode(v) || strlen(v) >= sizeof(c->ssid)) {
+            return send_json(req, "400 Bad Request",
+                             "{\"ok\":false,\"note\":\"bad network name (at most 32 bytes)\"}");
+        }
+        memset(c->ssid, 0, sizeof(c->ssid));
+        strcpy(c->ssid, v);
+    }
+    f = httpd_query_key_value(body, "pass", v, vcap);
+    if (f != ESP_ERR_NOT_FOUND) {
+        if (f != ESP_OK || !url_decode(v) || strlen(v) >= sizeof(c->pass)) {
+            return send_json(req, "400 Bad Request", "{\"ok\":false,\"note\":\"bad password\"}");
+        }
+        if (v[0]) {
+            memset(c->pass, 0, sizeof(c->pass));
+            strcpy(c->pass, v);
+        }
+    }
+    if (httpd_query_key_value(body, "pass_clear", v, vcap) == ESP_OK && v[0] == '1') {
+        memset(c->pass, 0, sizeof(c->pass));
+    }
+    const esp_err_t err = net_uplink_set(c);
+    if (err == ESP_ERR_INVALID_ARG) {
+        return send_json(req, "400 Bad Request",
+                         "{\"ok\":false,\"note\":\"needs a network name, and a password of 8 to 63 characters or none\"}");
+    }
+    if (err != ESP_OK) {
+        return send_json(req, "500 Internal Server Error", "{\"ok\":false,\"note\":\"not saved\"}");
+    }
+    if (xTaskCreatePinnedToCore(uplink_apply_task, "ulapply", 4096, (void *)(uintptr_t)(was != c->enabled), 5, NULL,
+                                0) != pdPASS) {
+        net_ap_apply();
+    }
+    return send_json(req, NULL, "{\"ok\":true}");
+}
+
+static esp_err_t h_uplink_post(httpd_req_t *req)
+{
+    GUARD_POST(req);
+    static char body[640]; // httpd runs one handler at a time
+    char v[200];
+    net_uplink_config_t c;
+    const esp_err_t err = uplink_post(req, body, sizeof(body), v, sizeof(v), &c);
+    memset(body, 0, sizeof(body));
+    memset(v, 0, sizeof(v));
+    memset(&c, 0, sizeof(c));
+    return err;
+}
+
+// GET /api/sondehub: upload settings, where to and as what, queue and counters.
+static esp_err_t h_sondehub_get(httpd_req_t *req)
+{
+    GUARD_GET(req);
+    char *buf = resp_buf(6144);
+    if (!buf) {
+        return httpd_resp_send_500(req);
+    }
+    const size_t n = sondehub_json(buf, 6144);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    const esp_err_t err = send_pieces(req, buf, n);
+    heap_caps_free(buf);
+    return err;
+}
+
+// GET /api/sondehub/last[?api=amateur]: the JSON of the last upload of
+// radiosondes, or of amateur payloads, as the server got it before gzip (to
+// compare with another uploader's, or to hand to SondeHub when they check a
+// new uploader's output).
+static esp_err_t h_sondehub_last(httpd_req_t *req)
+{
+    GUARD_GET(req);
+    char q[64], v[16];
+    int api = SONDEHUB_API_SONDES;
+    if (httpd_req_get_url_query_len(req) > 0) {
+        // No `api` is the radiosondes; anything else must name one of the two.
+        esp_err_t e = httpd_req_get_url_query_str(req, q, sizeof(q));
+        if (e == ESP_OK) {
+            e = httpd_query_key_value(q, "api", v, sizeof(v));
+        }
+        if (e == ESP_OK && !strcmp(v, "amateur")) {
+            api = SONDEHUB_API_AMATEUR;
+        } else if (e != ESP_ERR_NOT_FOUND && !(e == ESP_OK && !strcmp(v, "sondes"))) {
+            return send_json(req, "400 Bad Request", "{\"ok\":false,\"note\":\"api is sondes or amateur\"}");
+        }
+    }
+    const size_t len = sondehub_last_batch(api, NULL, 0);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    if (len == 0) {
+        return httpd_resp_sendstr(req, "[]");
+    }
+    char *buf = heap_caps_malloc_prefer(len + 1, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_8BIT);
+    if (!buf) {
+        return httpd_resp_send_500(req);
+    }
+    size_t n = sondehub_last_batch(api, buf, len + 1);
+    if (n > len) {
+        n = len; // a longer bundle went out in between: what fitted
+    }
+    const esp_err_t err = send_pieces(req, buf, n);
+    heap_caps_free(buf);
+    return err;
+}
+
+// POST /api/sondehub: fields named after the settings (sondehub.h), applied
+// together and saved. In a build for a stand-in server only, clock_ms sets
+// the node's clock.
+static esp_err_t h_sondehub_post(httpd_req_t *req)
+{
+    GUARD_POST(req);
+    static char body[1024]; // httpd runs one handler at a time
+    if (req->content_len >= sizeof(body)) {
+        return send_json(req, "400 Bad Request", "{\"ok\":false,\"note\":\"request too long\"}");
+    }
+    if (read_body(req, body, sizeof(body)) < 0) {
+        return httpd_resp_send_500(req);
+    }
+    if (!sondehub_built()) {
+        return send_json(req, "501 Not Implemented",
+                         "{\"ok\":false,\"note\":\"this firmware was built without the uploader\"}");
+    }
+    if (!sondehub_running()) {
+        return send_json(req, "503 Service Unavailable",
+                         "{\"ok\":false,\"note\":\"the uploader is not running on this node\"}");
+    }
+    char v[200];
+    if (httpd_query_key_value(body, "clock_ms", v, sizeof(v)) == ESP_OK) {
+        if (sondehub_test_clock(strtoll(v, NULL, 10)) != ESP_OK) {
+            return send_json(req, "400 Bad Request",
+                             "{\"ok\":false,\"note\":\"the clock can be set only in a build for a stand-in server\"}");
+        }
+    }
+    if (httpd_query_key_value(body, "test", v, sizeof(v)) == ESP_OK && v[0] == '1') {
+        sondehub_link_test(); // connects and disconnects; sends nothing
+    }
+    static const char *const keys[] = {"upload", "listener", "gps", "amateur", "callsign", "radio",
+                                       "antenna", "email",    "lat", "lon",     "alt"};
+    sondehub_config_t cfg;
+    sondehub_get_config(&cfg);
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+        const esp_err_t found = httpd_query_key_value(body, keys[i], v, sizeof(v));
+        if (found == ESP_ERR_NOT_FOUND) {
+            continue;
+        }
+        if (found != ESP_OK || !url_decode(v) || sondehub_edit(&cfg, keys[i], v) != ESP_OK) {
+            char reply[96];
+            snprintf(reply, sizeof(reply), "{\"ok\":false,\"note\":\"bad value for %s\"}", keys[i]);
+            return send_json(req, "400 Bad Request", reply);
+        }
+    }
+    const esp_err_t err = sondehub_commit(&cfg);
+    if (err == ESP_ERR_INVALID_STATE) {
+        return send_json(req, "409 Conflict", "{\"ok\":false,\"note\":\"set a callsign before switching upload on\"}");
+    }
+    if (err == ESP_ERR_INVALID_ARG) {
+        return send_json(req, "400 Bad Request",
+                         "{\"ok\":false,\"note\":\"value out of range (a position needs both latitude and longitude)\"}");
+    }
+    if (err != ESP_OK) {
+        return send_json(req, "500 Internal Server Error", "{\"ok\":false,\"note\":\"not saved\"}");
+    }
+    return send_json(req, NULL, "{\"ok\":true}");
+}
+
+// POST /api/sondehub/vectors, in builds for a stand-in server only: one of
+// SondeFox's golden vector files (uncompressed) as the body, checked against
+// this build of the uploader on the node itself.
+static esp_err_t h_sondehub_vectors(httpd_req_t *req)
+{
+    GUARD_POST(req);
+    const size_t len = req->content_len;
+    if (len < 16 || len > 3u * 1024 * 1024) {
+        return send_json(req, "400 Bad Request", "{\"ok\":false,\"note\":\"a vector file of up to 3 MB\"}");
+    }
+    char *data = heap_caps_malloc(len + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!data) {
+        return send_json(req, "507 Insufficient Storage", "{\"ok\":false,\"note\":\"no PSRAM for the file\"}");
+    }
+    size_t got = 0;
+    int idle = 0; // receive timeouts in a row (5 s each)
+    while (got < len) {
+        const int r = httpd_req_recv(req, data + got, len - got);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT && ++idle < 6) {
+            continue;
+        }
+        if (r <= 0) {
+            heap_caps_free(data);
+            return ESP_FAIL;
+        }
+        idle = 0;
+        got += (size_t)r;
+    }
+    data[len] = 0;
+    char report[768];
+    const esp_err_t err = sondehub_selftest(data, len, report, sizeof(report));
+    heap_caps_free(data);
+    if (err != ESP_OK) {
+        return send_json(req, err == ESP_ERR_NO_MEM ? "507 Insufficient Storage" : "501 Not Implemented",
+                         err == ESP_ERR_NO_MEM ? "{\"ok\":false,\"note\":\"no memory\"}"
+                                               : "{\"ok\":false,\"note\":\"only in a build for a stand-in server\"}");
+    }
+    return send_json(req, NULL, report);
 }
 
 // ------------------------------------------------------------ display API
@@ -838,7 +1296,7 @@ static esp_err_t h_ui(httpd_req_t *req)
         return no_display(req);
     }
     const size_t cap = 3072;
-    char *buf = malloc(cap);
+    char *buf = resp_buf(cap);
     if (!buf) {
         return httpd_resp_send_500(req);
     }
@@ -860,7 +1318,7 @@ static esp_err_t h_screen(httpd_req_t *req)
     }
     const ui_screen_fmt_t f = !strcmp(fmt, "raw") ? UI_SCREEN_RAW : !strcmp(fmt, "txt") ? UI_SCREEN_TXT : UI_SCREEN_PBM;
     const size_t cap = 64 * 129;
-    uint8_t *buf = malloc(cap);
+    uint8_t *buf = resp_buf(cap);
     if (!buf) {
         return httpd_resp_send_500(req);
     }
@@ -873,7 +1331,7 @@ static esp_err_t h_screen(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     httpd_resp_set_hdr(req, "X-UI-State", state);
     httpd_resp_set_hdr(req, "X-Frame", fr);
-    esp_err_t e = httpd_resp_send(req, (const char *)buf, (ssize_t)n);
+    esp_err_t e = send_pieces(req, (const char *)buf, (size_t)n);
     free(buf);
     return e;
 }
@@ -967,7 +1425,7 @@ esp_err_t http_ui_start(void)
 {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.core_id = 0;
-    cfg.max_uri_handlers = 20;
+    cfg.max_uri_handlers = 30;
     // Browsers keep idle keep-alive connections open: when all sessions are
     // taken, close the least recently used one instead of refusing the new
     // client (a phone and a laptop polling the page would otherwise lock
@@ -990,15 +1448,25 @@ esp_err_t http_ui_start(void)
         {.uri = "/api/reboot", .method = HTTP_POST, .handler = h_reboot},
         {.uri = "/api/usb-serial", .method = HTTP_POST, .handler = h_usb_serial},
         {.uri = "/api/log", .method = HTTP_GET, .handler = h_log},
+        {.uri = "/api/mem", .method = HTTP_GET, .handler = h_mem},
         {.uri = "/api/ui", .method = HTTP_GET, .handler = h_ui},
         {.uri = "/api/screen", .method = HTTP_GET, .handler = h_screen},
         {.uri = "/api/ui/press", .method = HTTP_POST, .handler = h_ui_press},
         {.uri = "/api/tracker", .method = HTTP_GET, .handler = h_tracker_get},
         {.uri = "/api/tracker", .method = HTTP_POST, .handler = h_tracker_post},
         {.uri = "/api/tracker/replay", .method = HTTP_POST, .handler = h_tracker_replay},
+        {.uri = "/api/uplink", .method = HTTP_GET, .handler = h_uplink_get},
+        {.uri = "/api/uplink", .method = HTTP_POST, .handler = h_uplink_post},
+        {.uri = "/api/sondehub", .method = HTTP_GET, .handler = h_sondehub_get},
+        {.uri = "/api/sondehub", .method = HTTP_POST, .handler = h_sondehub_post},
+        {.uri = "/api/sondehub/last", .method = HTTP_GET, .handler = h_sondehub_last},
+        {.uri = "/api/sondehub/vectors", .method = HTTP_POST, .handler = h_sondehub_vectors},
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); ++i) {
-        httpd_register_uri_handler(h, &uris[i]);
+        const esp_err_t e = httpd_register_uri_handler(h, &uris[i]);
+        if (e != ESP_OK) {
+            ESP_LOGE(TAG, "%s not registered: %s", uris[i].uri, esp_err_to_name(e));
+        }
     }
     ESP_LOGI(TAG, "web UI on port 80");
     return ESP_OK;

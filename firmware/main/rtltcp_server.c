@@ -5,6 +5,8 @@
 // engine. Both run on core 0 next to Wi-Fi and lwIP.
 #include "rtltcp_server.h"
 
+#include "net.h"
+
 #include <string.h>
 
 #include "engine.h"
@@ -204,9 +206,16 @@ static void listen_task(void *arg)
         struct sockaddr_in local;
         socklen_t llen = sizeof(local);
         uint8_t link = RTLTCP_LINK_WIFI;
-        if (getsockname(sock, (struct sockaddr *)&local, &llen) == 0 &&
-            (ntohl(local.sin_addr.s_addr) & 0xFFFFFF00u) == 0xC0A80700u) {
+        const bool have_local = getsockname(sock, (struct sockaddr *)&local, &llen) == 0;
+        if (have_local && (ntohl(local.sin_addr.s_addr) & 0xFFFFFF00u) == 0xC0A80700u) {
             link = RTLTCP_LINK_USB;
+        }
+        // The stream is for the node's own networks (its access point and
+        // USB), not for whoever shares the uplink's network.
+        if (net_uplink_active() && !(have_local && net_local_is_own(ntohl(local.sin_addr.s_addr)))) {
+            ESP_LOGW(TAG, "client %s refused: it came in over the uplink", ip);
+            close(sock);
+            continue;
         }
         ESP_LOGI(TAG, "client %s connected over %s", ip, link == RTLTCP_LINK_USB ? "USB" : "Wi-Fi");
         setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));

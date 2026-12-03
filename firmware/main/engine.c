@@ -923,7 +923,10 @@ esp_err_t engine_start(void)
         xQueueSend(s_free_q, &b, 0);
         ++n;
     }
-    E.scratch = heap_caps_malloc(sizeof(engine_block_t), MALLOC_CAP_8BIT);
+    // Where output nobody takes is written: never read, so PSRAM where the pool is there too.
+    E.scratch = heap_caps_malloc_prefer(sizeof(engine_block_t), 2,
+                                        (psram ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL) | MALLOC_CAP_8BIT,
+                                        MALLOC_CAP_8BIT);
     if (n < 3 || !E.scratch) {
         ESP_LOGE(TAG, "not enough memory for the block pool (%u blocks)", (unsigned)n);
         return ESP_ERR_NO_MEM;

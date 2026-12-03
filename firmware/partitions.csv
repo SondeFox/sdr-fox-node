@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# ESP-IDF's "single factory app (large)" table with a 3 MB app instead of
+# 1.5 MB: the image with the decoder, TLS and the Wi-Fi client no longer fits
+# the smaller one. nvs and phy_init are where they were, so a node keeps its
+# settings when only this table and the app are written. Ends at 0x310000:
+# fits the 4 MB boards too.
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     0x9000,   0x6000,
+phy_init, data, phy,     0xf000,   0x1000,
+factory,  app,  factory, 0x10000,  0x300000,
