@@ -14,8 +14,9 @@ cannot upload to it (see "Before a first real upload").
 ## The same uploader as the apps
 
 What is uploaded, and what is held back, is not decided by this firmware. It
-links SondeFox's own uploader library, `libsonde_app` (in a SondeFox checkout,
-`native/libsonde_app`, beside libsonde), unmodified. That library is the C++
+links SondeFox's own uploader library, `libsonde_app`, unmodified. The build
+looks for it beside libsonde: a checkout of its own next to a libsonde
+checkout, or `native/libsonde_app` in a SondeFox checkout. That library is the C++
 port of the phone apps' upload path and is checked byte for byte against
 vectors exported from the apps' own code. It supplies:
 
@@ -44,7 +45,7 @@ Where the node differs from a phone:
 | | Phone apps | Node |
 |---|---|---|
 | `software_name` | `SondeFox` | whatever the build was given with `-DFOXNODE_SONDEHUB_NAME=...`; there is no default, and without one the node does not upload |
-| `software_version` | the app's release | the release tag the build was made from, exactly (`vX.Y.Z`, clean tree, clean SondeFox libraries); any other build has none and does not upload |
+| `software_version` | the app's release | the release tag the build was made from, exactly (`vX.Y.Z`, clean tree, clean libsonde and libsonde_app checkouts); any other build has none and does not upload |
 | `uploader_radio` | a setting, empty by default | a setting, `<board> (sdr-fox-node)` by default |
 | `snr` | sent when the app measured it | never sent: the node measures none |
 | gzip | compressed | a valid gzip member with stored (uncompressed) blocks |
@@ -63,7 +64,7 @@ to this repository is enough. The configure output says which it is
 | CMake option | Effect |
 |---|---|
 | `-DFOXNODE_SONDEHUB_NAME=name` | the `software_name` sent. Without it the firmware does everything but upload (state `no-agreed-name`) |
-| `-DFOXNODE_SONDEHUB_VERSION=X.Y.Z` | the `software_version`, for a source tree with no git (a tarball). In a git checkout the version is decided at every build by [`tools/sondehub_version.py`](../firmware/tools/sondehub_version.py): it is the tag when the node's tree is exactly a release tag (`git describe` gives `vX.Y.Z` with nothing after it, nothing uncommitted) and the SondeFox checkout has no uncommitted or untracked file under `native/libsonde` and `native/libsonde_app`. Otherwise there is none: state `no-release-version`, no upload |
+| `-DFOXNODE_SONDEHUB_VERSION=X.Y.Z` | the `software_version`, for a source tree with no git (a tarball). In a git checkout the version is decided at every build by [`tools/sondehub_version.py`](../firmware/tools/sondehub_version.py): it is the tag when the node's tree is exactly a release tag (`git describe` gives `vX.Y.Z` with nothing after it, nothing uncommitted) and the libsonde and libsonde_app directories built in have no uncommitted or untracked file in their checkouts. Otherwise there is none: state `no-release-version`, no upload |
 | `-DFOXNODE_SONDEHUB_TYPES=RS41,DFM` | the types this build may upload, by the library's names (the amateur ones are `HORUS_V1`, `HORUS_V2`, `HORUS_V3`, `OPENSTRATOKIT`); it can only narrow the library's own sets. Default: all of them |
 | `-DFOXNODE_SONDEHUB_MOCK=host:port` | a **test build**: uploads go by plain HTTP to that stand-in server and nowhere else, under a placeholder name and version; the clock may be set by hand, frames decoded from a recording are accepted, and `POST /api/sondehub/vectors` is there |
 
@@ -251,8 +252,9 @@ on purpose, and should not until the rest is settled:
    provides that JSON. SondeFox's own rule for its P4 firmware is a name
    agreed in writing before any public upload.
 2. **Build a release**: the node's tree at a release tag, clean, with clean
-   SondeFox libraries. The check does not pin which SondeFox commit a node
-   release is built with; two builds of one node tag can still differ there.
+   libsonde and libsonde_app checkouts (one checkout holding both, or one
+   each). The check does not pin which commit of them a node release is
+   built with; two builds of one node tag can still differ there.
 3. **Decide which sonde types a first release uploads**
    (`-DFOXNODE_SONDEHUB_TYPES`). Only RS41 frames, from a recording, have
    been through the node's uploader. SondeFox's P4 notes recommend RS41

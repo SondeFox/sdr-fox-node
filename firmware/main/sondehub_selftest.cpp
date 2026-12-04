@@ -3,10 +3,10 @@
 // Builds for a stand-in server only (FOXNODE_SONDEHUB_MOCK): run SondeFox's
 // golden vectors through this build of its uploader library, on the device.
 // The vectors are exported from the phone apps' own code
-// (SondeFox/testdata/golden/sondehub, format described in libsonde_app's
-// tests/sondehub_vectors.h, whose reader this uses); the library's host
-// tests replay them on a desktop, and this replays them with the node's
-// compiler, C library and floating point:
+// (testdata/golden/sondehub in a SondeFox or libsonde_app checkout, format
+// described in libsonde_app's tests/sondehub_vectors.h, whose reader this
+// uses); the library's host tests replay them on a desktop, and this replays
+// them with the node's compiler, C library and floating point:
 //   format.tsv   every number, timestamp and date as the apps print them
 //   payload.tsv  whole telemetry entries and station records, byte for byte
 //   gates.tsv    which frames are held back, and why

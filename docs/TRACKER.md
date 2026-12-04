@@ -15,10 +15,16 @@ has been measured on a W12, a classic ESP32, or with a weak signal.
 libsonde is not in this repository and has its own licence. The build looks
 for it in this order:
 
-1. `-DFOXNODE_LIBSONDE_DIR=/path/to/SondeFox/native/libsonde`
+1. `-DFOXNODE_LIBSONDE_DIR=/path/to/libsonde`
 2. the environment variable `FOXNODE_LIBSONDE_DIR` (for PlatformIO:
    `FOXNODE_LIBSONDE_DIR=... pio run -e meshnology-w16`)
-3. a SondeFox checkout beside this repository (`../SondeFox`)
+3. a libsonde checkout beside this repository (`../libsonde`)
+4. a SondeFox checkout beside this repository
+   (`../SondeFox/native/libsonde`)
+
+The uploader library for [SondeHub upload](SONDEHUB.md) and the GPS,
+`libsonde_app`, is looked for beside whichever libsonde was found, under that
+name.
 
 `-DFOXNODE_LIBSONDE_DIR=` (empty) leaves the decoder out even when a checkout
 is there. The configure output says which it is ("Tracker mode: ...").

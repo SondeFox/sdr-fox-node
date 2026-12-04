@@ -9,8 +9,10 @@ version; it is one only when
 
   - the node's tree is exactly a release tag (`git describe` gives vX.Y.Z with
     nothing after it, no uncommitted change), and
-  - the SondeFox libraries built in (libsonde, libsonde_app) are a git checkout
-    with no uncommitted or untracked file in those two directories.
+  - the libraries built in (libsonde and, beside it, libsonde_app) are git
+    checkouts with no uncommitted or untracked file in those two directories.
+    They may be two directories of one checkout (SondeFox's native/) or a
+    checkout each.
 
 A version given by hand (-DFOXNODE_SONDEHUB_VERSION=X.Y.Z) is taken only where
 there is no git to ask (a source tarball), or when it is that same tag.
@@ -50,13 +52,27 @@ def decide(node_dir, lib_dir="", forced=""):
     if forced and forced != version:
         return "", "the version given by hand (%s) is not this tree's tag (%s)" % (forced, version)
     if lib_dir:
-        app_dir = os.path.join(os.path.dirname(os.path.abspath(lib_dir)), "libsonde_app")
-        rc, top = _git(lib_dir, "rev-parse", "--show-toplevel")
-        if rc != 0:
-            return "", "the SondeFox libraries are not a git checkout"
-        rc, dirty = _git(top, "status", "--porcelain", "--untracked-files=all", "--", os.path.abspath(lib_dir), app_dir)
-        if rc != 0 or dirty:
-            return "", "the SondeFox libraries have uncommitted changes"
+        lib_dir = os.path.abspath(lib_dir)
+        app_dir = os.path.join(os.path.dirname(lib_dir), "libsonde_app")
+        # Each directory is asked of the checkout it is in: one checkout for
+        # both (SondeFox's native/), or one each (the public repositories side
+        # by side). libsonde_app is optional; libsonde is not.
+        for name, where in (("libsonde", lib_dir), ("libsonde_app", app_dir)):
+            if not os.path.isdir(where):
+                if name == "libsonde":
+                    return "", "libsonde is not there (%s)" % where
+                continue
+            rc, _ = _git(where, "rev-parse", "--show-toplevel")
+            if rc != 0:
+                return "", "%s is not a git checkout" % name
+            # A directory that merely sits inside some checkout (ignored by
+            # it, say) has a toplevel and a clean status too.
+            rc, tracked = _git(where, "ls-files", "--", ".")
+            if rc != 0 or not tracked:
+                return "", "%s is not tracked by the checkout it is in" % name
+            rc, dirty = _git(where, "status", "--porcelain", "--untracked-files=all", "--", ".")
+            if rc != 0 or dirty:
+                return "", "%s has uncommitted changes" % name
     return version, "release " + version
 
 
