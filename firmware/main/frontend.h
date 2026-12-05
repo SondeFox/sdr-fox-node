@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Front-end contract. Two kinds of hardware feed the same rtl_tcp server:
 //

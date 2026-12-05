@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 // Gesture classifier (docs/UI.md §4, §15.1) and framebuffer primitives.
 #include <stdio.h>
 #include <string.h>

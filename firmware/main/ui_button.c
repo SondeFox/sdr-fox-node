@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // One-button gesture classifier (docs/UI.md §4). Every event but DOWN fires on
 // release and is classified by the time between the two debounced edges, each

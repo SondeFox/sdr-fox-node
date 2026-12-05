@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Battery voltage on boards that route the cell through a divider to an ADC1
 // pin (ADC1 does not conflict with Wi-Fi). Called from the core-0 UI task.

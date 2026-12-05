@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 dependencies:
   idf: ">=5.5"
   # Bounded to the versions built and tested (sdkconfig.defaults.esp32s3 sets

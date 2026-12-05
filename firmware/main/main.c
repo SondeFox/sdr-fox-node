@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // SDR-FOX node: an ESP32 + LoRa-class radio as an rtl_tcp source over its own
 // Wi-Fi access point. All demodulation and decoding stays on the client

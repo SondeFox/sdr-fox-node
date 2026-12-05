@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // newlib-nano system call stubs: there is no file system or console behind
 // stdio here (logging goes through log.c), so these only satisfy the linker

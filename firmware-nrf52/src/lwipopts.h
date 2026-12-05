@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // lwIP for the X1: NO_SYS (main loop only), IPv4, one Ethernet netif over
 // USB NCM, TCP for rtl_tcp (one client, ~4 Mbit/s) and HTTP, UDP for DHCP

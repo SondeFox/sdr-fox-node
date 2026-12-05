@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 #
 # sdr-fox-node for the Seeed SenseCAP MeshTracker X1 (nRF52840 + LR2021).
 # Bare metal: nrfx MDK registers, TinyUSB (CDC-NCM + CDC-ACM), lwIP NO_SYS.

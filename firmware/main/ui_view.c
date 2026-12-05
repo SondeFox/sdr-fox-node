@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // The text of every on-device screen (docs/UI.md §5-§7): ui_view() turns the
 // state machine and its model into 8 rows of 21 cells plus attributes.
@@ -149,6 +149,8 @@ static void big(ui_screen_t *s, int r, const char *text, bool grouped)
 
 int ui_batt_pct(int mv)
 {
+    // Meshtastic's default Li-ion OCV_ARRAY (src/power.h; GPL-3.0, numeric
+    // data only, see PROVENANCE.md): 100 % ... 0 % in 10 % steps.
     static const int MV[11] = {4190, 4050, 3990, 3890, 3800, 3720, 3630, 3530, 3420, 3300, 3100};
     if (mv < 2600) {
         return -1;

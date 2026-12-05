@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Semtech LR2021 / LR2022 / LR2012 command layer, portable C.
 //

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // The sample engine: owns the front end, turns its output into cu8 IQ at the
 // client's rate, and hands fixed-size blocks to the rtl_tcp sender through a

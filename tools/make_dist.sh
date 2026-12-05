@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 #
 # Build one ESP32 environment and write firmware/dist/sdr-fox-node-<env>-merged.bin,
 # a single image to flash at 0x0.

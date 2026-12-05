@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 // Settings rules (docs/UI.md §11, §15.2): the link rule, ranges, the v6 -> v7
 // migration and the pending-restart mask. Including settings_types.h also
 // compiles its static asserts on the host.

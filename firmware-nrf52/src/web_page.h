@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // The X1's status and settings page: the ESP32 page's look, cut down to what
 // this board has (USB only, LR2021 only, no screen).

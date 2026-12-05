@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Native-IQ path without resampling, for small single-core targets (the
 // nRF52840 in the Seeed MeshTracker X1). When the client asks for the front

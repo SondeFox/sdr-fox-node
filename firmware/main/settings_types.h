@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Node settings layout, shared by the firmware and the host tests (plain C,
 // no ESP-IDF includes). Stored as one NVS blob; see settings_rules.h for the

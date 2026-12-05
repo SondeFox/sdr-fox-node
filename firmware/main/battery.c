@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Battery sense. W12 (hardware facts from the Meshtastic meshnology-w12
 // variant and schematic W12-MB-V0.2): GPIO1 = ADC1_CH0 behind a 390k/100k

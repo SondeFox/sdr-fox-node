@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Minimal SX1272/73 and SX1276/77/78/79 driver for continuous-mode FSK
 // reception with the bit synchronizer off, which puts the raw demodulator

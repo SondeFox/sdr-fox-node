@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // SSD1306/SSD1315 128x64 OLED over I2C (i2c_master), pins from board.h.
 // Everything runs in the UI task, pinned to core 0: the bus interrupt lands

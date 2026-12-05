@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Draws a ui_screen_t into the canonical (unshifted) frame (docs/UI.md §5):
 // 6x8 text cells in misc-fixed 5x7, one centred misc-fixed 9x15 large line,

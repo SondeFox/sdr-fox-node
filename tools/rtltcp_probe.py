@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 """Minimal rtl_tcp client for checking an SDR-FOX node (or any rtl_tcp server).
 
   rtltcp_probe.py --host 192.168.4.1 --freq 403000000 --rate 250000 --seconds 10 \

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // SX127x front end: continuous FSK, raw demodulator decision on DIO2, each
 // DIO2 edge timestamped with the core-1 cycle counter in an IRAM ISR.

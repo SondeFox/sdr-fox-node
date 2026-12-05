@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Engine timebase: the CPU cycle counter of the core the engine runs on.
 // 240 MHz gives ~4 ns edge timestamps; the 32-bit counter wraps every ~18 s

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // rtl_tcp server: one client at a time (like rtl_tcp). A sender task streams
 // engine blocks; a reader task parses 5-byte commands and posts them to the

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Log lines: kept in an 8 KB ring for /api/log and copied to the CDC-ACM
 // console when a terminal has it open. Main loop only (not from interrupts).

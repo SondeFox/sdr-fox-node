@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: MIT OR Apache-2.0
+/* SPDX-License-Identifier: Apache-2.0
  *
  * Seeed SenseCAP MeshTracker X1 (nRF52840), application under the Adafruit
  * nRF52 bootloader with the S140 7.3.0 SoftDevice present but never enabled.

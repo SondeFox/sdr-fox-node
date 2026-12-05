@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 # ESP32-S3 boards (Meshnology W12), 16 MB flash.
 # Console: UART0 first, USB-Serial-JTAG as a non-blocking secondary. Once the
 # USB network device takes the (shared) USB PHY, USJ output is simply dropped;

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Model fixtures and drivers for the on-device UI tests (docs/UI.md §5.8 and
 // §15.3). Every golden screen is reached through the real state machine:

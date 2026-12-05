@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // LR2021 front end: real CS16 baseband through the chip's undocumented raw
 // I/Q route (ROM 1.24), streamed as native IQ (FE_KIND_IQ).

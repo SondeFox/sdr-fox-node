@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 #
 # Fetch the third-party sources the X1 firmware builds against, at pinned
 # commits, into firmware-nrf52/deps/. Nothing from them is vendored here.

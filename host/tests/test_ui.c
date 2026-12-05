@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // UI state machine: scripted scenarios (docs/UI.md §15.4), the password
 // generator, and the properties of §15.5 (exhaustive gesture search to depth 8

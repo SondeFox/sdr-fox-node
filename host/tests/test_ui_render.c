@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Golden screens, raster goldens, QR checks and the view fuzz (docs/UI.md
 // §15.3), and the interactive simulator of §15.6. Run from host/:
