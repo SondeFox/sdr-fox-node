@@ -12,8 +12,19 @@ has been measured on a W12, a classic ESP32, or with a weak signal.
 
 ## Build
 
-libsonde is not in this repository and has its own licence. The build looks
-for it in this order:
+libsonde is not in this repository. It is SondeFox's decoder core, published
+at <https://github.com/SondeFox/libsonde> under the Apache License 2.0; the
+uploader library for [SondeHub upload](SONDEHUB.md) and the GPS is
+<https://github.com/SondeFox/libsonde_app>, under the same licence. Put both
+beside this repository and the build finds them:
+
+```bash
+git clone https://github.com/SondeFox/libsonde ../libsonde
+git clone https://github.com/SondeFox/libsonde_app ../libsonde_app
+```
+
+(run in this repository's top directory). The build looks for libsonde in
+this order:
 
 1. `-DFOXNODE_LIBSONDE_DIR=/path/to/libsonde`
 2. the environment variable `FOXNODE_LIBSONDE_DIR` (for PlatformIO:
@@ -22,8 +33,7 @@ for it in this order:
 4. a SondeFox checkout beside this repository
    (`../SondeFox/native/libsonde`)
 
-The uploader library for [SondeHub upload](SONDEHUB.md) and the GPS,
-`libsonde_app`, is looked for beside whichever libsonde was found, under that
+`libsonde_app` is looked for beside whichever libsonde was found, under that
 name.
 
 `-DFOXNODE_LIBSONDE_DIR=` (empty) leaves the decoder out even when a checkout

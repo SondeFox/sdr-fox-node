@@ -23,8 +23,12 @@ try:
         if not lib:
             lib = os.environ.get("FOXNODE_LIBSONDE_DIR", "")
         if not lib:
-            sibling = os.path.abspath(os.path.join(project, "..", "..", "SondeFox", "native", "libsonde"))
-            lib = sibling if os.path.isfile(os.path.join(sibling, "include", "sonde.h")) else ""
+            # The same two places, in the same order, as firmware/CMakeLists.txt.
+            for beside in (("libsonde",), ("SondeFox", "native", "libsonde")):
+                sibling = os.path.abspath(os.path.join(project, "..", "..", *beside))
+                if os.path.isfile(os.path.join(sibling, "include", "sonde.h")):
+                    lib = sibling
+                    break
         if lib:
             v, why = sondehub_version.write(os.path.join(build, "foxnode_gen", "sondehub_version.h"), project, lib, forced)
             print("SondeHub release version: %s (%s)" % (v or "none", why))

@@ -2,20 +2,27 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 #
 # Offline validation of the SX127x resynthesis path against real recordings,
-# decoded by an independent decoder (SondeFox's libsonde `sonde_replay`).
+# decoded by an independent decoder (libsonde's `sonde_replay`).
 #
-#   tools/verify_offline.sh /path/to/SondeFox
+#   tools/verify_offline.sh /path/to/libsonde
 #
-# Needs: the SondeFox checkout with native/libsonde/testdata and a built
-# build/native/cli/sonde_replay, python3 + numpy. Nothing here is copied into
-# this repository; the recordings and decoder stay in SondeFox.
+# Needs: a checkout of https://github.com/SondeFox/libsonde, built
+# (cmake -S . -B build && cmake --build build: build/cli/sonde_replay), with
+# its testdata/; python3 + numpy. A SondeFox checkout with a built
+# build/native/cli/sonde_replay works as well. Nothing here is copied into
+# this repository; the recordings and decoder stay where they are.
 set -euo pipefail
 
-SF=${1:?usage: $0 /path/to/SondeFox}
+SF=${1:?usage: $0 /path/to/libsonde}
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-REPLAY="$SF/build/native/cli/sonde_replay"
-TD="$SF/native/libsonde/testdata"
-[ -x "$REPLAY" ] || { echo "missing $REPLAY (build SondeFox native/ first)"; exit 1; }
+if [ -f "$SF/include/sonde.h" ]; then
+    REPLAY="$SF/build/cli/sonde_replay"
+    TD="$SF/testdata"
+else
+    REPLAY="$SF/build/native/cli/sonde_replay"
+    TD="$SF/native/libsonde/testdata"
+fi
+[ -x "$REPLAY" ] || { echo "missing $REPLAY (build the checkout first)"; exit 1; }
 make -s -C "$HERE/host" all >/dev/null
 SIM="$HERE/host/build/foxsim"
 TMP=$(mktemp -d)

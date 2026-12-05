@@ -10,9 +10,9 @@
 // resumes when it leaves.
 //
 // libsonde is not part of this repository. The firmware is built with it when
-// FOXNODE_LIBSONDE_DIR points at SondeFox's native/libsonde (see
-// firmware/CMakeLists.txt); without it every call here is a stub and the node
-// is the plain rtl_tcp source it always was.
+// a libsonde checkout is found (FOXNODE_LIBSONDE_DIR, or one beside this
+// repository; see firmware/CMakeLists.txt); without it every call here is a
+// stub and the node is the plain rtl_tcp source it always was.
 //
 // Frequencies: the tracker listens on a list of up to TRACKER_MAX_FREQS
 // frequencies. Those closer together than `span_hz` share one tune of the

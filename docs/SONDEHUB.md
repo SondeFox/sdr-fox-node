@@ -56,8 +56,9 @@ Where the node differs from a phone:
 ## Build
 
 Like libsonde, libsonde_app is not in this repository. It is found beside
-libsonde (`FOXNODE_LIBSONDE_DIR/../libsonde_app`), so a SondeFox checkout next
-to this repository is enough. The configure output says which it is
+libsonde (`FOXNODE_LIBSONDE_DIR/../libsonde_app`), so the two checkouts next
+to this repository that [TRACKER.md](TRACKER.md#build) asks for are enough.
+The configure output says which it is
 ("SondeHub upload: ..."). Without it the firmware builds with stubs and
 `/api/sondehub` answers `{"built":false}`.
 

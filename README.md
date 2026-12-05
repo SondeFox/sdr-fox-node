@@ -46,10 +46,13 @@ a 433 MHz LR2021 board. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ## Tracker mode (experimental)
 
 A node with an LR2021 can also decode radiosondes itself while no rtl_tcp
-client is connected, with SondeFox's libsonde built in. See
-[docs/TRACKER.md](docs/TRACKER.md) for the build switch, the HTTP API and the
-measured limits. It can upload what it decodes to SondeHub with SondeFox's own
-uploader, over a Wi-Fi network it joins for the purpose:
+client is connected, with SondeFox's
+[libsonde](https://github.com/SondeFox/libsonde) built in. See
+[docs/TRACKER.md](docs/TRACKER.md) for where the build finds it, the HTTP API
+and the measured limits. It can upload what it decodes to SondeHub with
+SondeFox's own uploader
+([libsonde_app](https://github.com/SondeFox/libsonde_app)), over a Wi-Fi
+network it joins for the purpose:
 [docs/SONDEHUB.md](docs/SONDEHUB.md). It has been tested against a stand-in
 server only, and a default build does not upload until a software name has
 been agreed with SondeHub.
@@ -198,8 +201,8 @@ flags it; change it there in five presses. Details: [docs/UI.md](docs/UI.md).
 | `firmware/` | ESP-IDF 5.5 app: SX127x and LR2021 front ends, test generators, sample engine (core 1), rtl_tcp server, Wi-Fi AP + mDNS, USB network device, web UI, NVS settings, on-device UI (button + OLED; its state machine, screens and settings rules are portable C); `components/qrcodegen` is the vendored QR encoder |
 | `firmware-nrf52/` | Bare-metal nRF52840 app for the Seeed MeshTracker X1: LR2021 reader (timer + SPIM3 DMA), pass-through IQ conversion, TinyUSB CDC-NCM + lwIP (DHCP server, mDNS, rtl_tcp, web UI), flash settings, LEDs/button; `host_test/` runs its network side on a desktop. Third-party sources are fetched at pinned commits (`firmware-nrf52/tools/fetch_deps.sh`), not vendored |
 | `host/` | Same core on a desktop: unit tests (including the on-device UI: golden screens, exhaustive gesture search, monkey), `uisim` (the UI on a desktop), `foxsim render` (recording → SX127x model → resynth → file) and `foxsim serve` (looped recording behind an rtl_tcp server, for testing clients without hardware) |
-| `tools/` | `rtltcp_probe.py` (rtl_tcp client: throughput, measured rate, capture), `verify_offline.sh` (decode check against SondeFox's libsonde), `ui_probe.py` (drive and capture the on-device UI over HTTP), `qr_decode_check.py`, `bdf2c.py` (font converter), `make_dist.sh` (build an env and merge it into one flashable image) |
-| `docs/` | Architecture, validation, on-device UI specification (`UI.md`) |
+| `tools/` | `rtltcp_probe.py` (rtl_tcp client: throughput, measured rate, capture), `verify_offline.sh` (decode check against [libsonde](https://github.com/SondeFox/libsonde)), `ui_probe.py` (drive and capture the on-device UI over HTTP), `qr_decode_check.py`, `bdf2c.py` (font converter), `make_dist.sh` (build an env and merge it into one flashable image) |
+| `docs/` | Architecture, validation, on-device UI specification (`UI.md`), tracker mode (`TRACKER.md`), SondeHub upload (`SONDEHUB.md`) |
 
 ## Building
 
