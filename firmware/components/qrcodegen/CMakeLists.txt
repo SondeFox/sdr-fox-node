@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 # Nayuki QR Code generator, C version, v1.8.0 (MIT), vendored unchanged.
 # https://github.com/nayuki/QR-Code-generator (tag v1.8.0, commit 720f62bd)
 #   qrcodegen.c sha256 300eff07ee25baaa7578f20284411638154716379437391e7e689c0e6ce81403

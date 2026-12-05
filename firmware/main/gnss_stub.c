@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // GNSS (gnss.h) on a board without one, or built without SondeFox's app library.
 #include <math.h>

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 // Unit tests for foxcore. Plain C, no framework: `make test`.
 #include <math.h>
 #include <stdio.h>

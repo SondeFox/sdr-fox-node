@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # Tracker mode: decoding on the node
 
 With no rtl_tcp client connected, a node with a native-IQ front end (LR2021)

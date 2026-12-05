@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 // Board pin maps. PlatformIO envs pick one with -DFOXNODE_BOARD=<NAME> (CMake)
 // and -DFOXNODE_BOARD_<NAME>; idf.py builds pick one in menuconfig.
 #pragma once

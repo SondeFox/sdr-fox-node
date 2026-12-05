@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Bit-synchronous front ends (packet FIFOs: LR20xx, SX126x, SX127x packet
 // mode) deliver decided bits at a known bit rate instead of edges. These

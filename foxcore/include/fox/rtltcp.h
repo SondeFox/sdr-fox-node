@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // rtl_tcp wire protocol: the documented facts only (12-byte greeting,
 // 5-byte big-endian commands, interleaved unsigned 8-bit IQ). No GPL rtl_tcp

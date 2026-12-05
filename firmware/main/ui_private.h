@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // The UI context (struct ui) and the helpers ui.c and ui_view.c share. Only
 // those two files and the host tests look inside; everything else uses the

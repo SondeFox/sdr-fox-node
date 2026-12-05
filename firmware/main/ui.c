@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // On-device UI state machine (docs/UI.md §8). Pure C with no clock: every call
 // carries now_ms, and effects leave as ui_fx_t values for the firmware to run.

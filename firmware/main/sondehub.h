@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // SondeHub upload: the sondes the tracker decodes (tracker.h) go to
 // sondehub.org, the way the SondeFox apps send theirs.

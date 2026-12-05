@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // GNSS reader (gnss.h): one UART, SondeFox's NMEA parser (libsonde_app), and
 // the module's power pins. Built only for boards with BOARD_HAS_GNSS.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Tracker mode (tracker.h): the decoder task, the frequency groups and the
 // table of sondes heard. All decoding is libsonde's; this file only moves

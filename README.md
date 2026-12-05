@@ -256,11 +256,19 @@ setup and throughput before involving RF.
 
 ## Licence
 
-MIT OR Apache-2.0. rtl_tcp is implemented from the documented wire protocol,
-with no GPL code. The LR2021 raw-IQ facts come from the MIT-licensed
-lr2021-sdr and SoapyLR20xx documentation.
+Apache-2.0: [`LICENSE`](LICENSE), [`NOTICE`](NOTICE). Earlier versions,
+including release v0.1.0, were published under MIT OR Apache-2.0 and remain
+available under those terms. Contributions are accepted under Apache-2.0, as
+section 5 of the licence provides.
 
-Exceptions: `firmware/components/qrcodegen/` is MIT (Copyright Project
-Nayuki, see its `LICENSE`); `firmware/main/fonts/` are generated from the
-public-domain X.Org misc-misc fonts (see `fonts/COPYING`). Where facts and
-third-party material come from: [PROVENANCE.md](PROVENANCE.md).
+rtl_tcp is implemented from the documented wire protocol, with no GPL code.
+The LR2021 raw-IQ facts come from the MIT-licensed lr2021-sdr and SoapyLR20xx
+documentation.
+
+Exceptions: the QR code generator vendored in
+`firmware/components/qrcodegen/` (`qrcodegen.c`, `qrcodegen.h`) is MIT
+(Copyright Project Nayuki, see its `LICENSE`); `firmware/main/fonts/` are
+generated from the public-domain X.Org misc-misc fonts (see
+`fonts/COPYING`); `firmware-nrf52/src/usbnet.c` and `usb_desc.c` contain
+portions adapted from TinyUSB examples and carry their MIT notices. Where
+facts and third-party material come from: [PROVENANCE.md](PROVENANCE.md).

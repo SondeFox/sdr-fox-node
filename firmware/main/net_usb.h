@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // USB network device (CDC-NCM, or ECM/RNDIS when selected in the TinyUSB
 // menu) on chips with USB OTG (ESP32-S2/S3/P4). The node becomes a USB

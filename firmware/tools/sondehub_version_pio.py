@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 # PlatformIO: refresh the generated SondeHub release-version header before
 # every build (tools/sondehub_version.py says why). CMake's own custom target
 # does this for ninja and idf.py builds; PlatformIO does not run those.

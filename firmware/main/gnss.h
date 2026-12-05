@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // The board's GNSS receiver, where it has a connection for one (board.h:
 // BOARD_HAS_GNSS; the Meshnology W12's L76K header). It gives the SondeHub

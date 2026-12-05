@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Where the memory is: the heaps, what each start-up step left free, and
 // every task's stack headroom. For GET /api/mem and for tuning a board that

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Seeed SenseCAP MeshTracker X1: nRF52840 + Semtech LR2021, no display.
 // Hardware facts from Meshtastic variants/nrf52840/seeed_mesh_tracker_X1

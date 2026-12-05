@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // SondeHub upload for the tracker (sondehub.h): the node's wiring around
 // SondeFox's uploader library, libsonde_app. The steps and their order are

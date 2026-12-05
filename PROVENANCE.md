@@ -144,6 +144,9 @@ byte layouts, pin numbers, measured limits) were re-implemented.
   - NCM capabilities ETH_FILTER | NTB_INPUT_SIZE as in that example;
   - USB power-event start-up order from TinyUSB's `hw/bsp/nrf/family.c`.
   The transmit timeout and stall rules are this project's (as in `net_usb.c`).
+  Both files carry the MIT notice of the example file they follow
+  (`src/main.c`, `src/usb_descriptors.c`) and are tagged
+  `Apache-2.0 AND MIT`.
 - **Third-party code, fetched by `firmware-nrf52/tools/fetch_deps.sh` at
   pinned commits, not vendored:**
   - TinyUSB (MIT)
@@ -173,6 +176,33 @@ byte layouts, pin numbers, measured limits) were re-implemented.
   `nrfx_spim.c` (`anomaly_198_enable`) does.
 - **USB IDs:** pid.codes test VID/PID 1209:0001, for development only. A
   release needs its own PID.
+
+## Tracker mode (`firmware/main/tracker.cpp`, `sondehub.cpp`, `gnss.cpp`)
+
+- **Decoder and uploader, not in this repository:** libsonde
+  (<https://github.com/SondeFox/libsonde>) decodes; libsonde_app
+  (<https://github.com/SondeFox/libsonde_app>) makes the SondeHub requests
+  and parses NMEA. Both are published by the SondeFox project under
+  Apache-2.0 and are taken at build time from checkouts beside this
+  repository (docs/TRACKER.md, "Build"). Each has a `NOTICE` file with a
+  third-party attribution; a binary that contains the library has to come
+  with it (Apache-2.0, section 4(d)).
+- **Horus payload-ID list:** not in this repository and not in any image.
+  The device fetches one pinned revision of `payload_id_list.txt` from
+  projecthorus/horusdemodlib at run time, only once the upload of amateur
+  payloads is switched on, and takes it only if it is byte for byte the file
+  expected (`sondehub.cpp`, `kNamesUrl`; docs/SONDEHUB.md). The tree holds
+  the URL, the size and the SHA-256.
+- **TLS trust anchors:** the requests to SondeHub and the fetch of that list
+  are authenticated with ESP-IDF's certificate bundle
+  (`esp_crt_bundle_attach`), which is Mozilla's CA data as ESP-IDF ships it
+  (MPL-2.0). A tracker image contains it; the rtl_tcp images do not.
+- **GNSS header (`gnss.cpp`, `board.h`):** pins, levels and the reset time
+  for the Meshnology W12's L76K header are from the Meshtastic variant for
+  that board (Meshtastic is GPL-3.0; hardware facts only, no code).
+- **Binary notices:** THIRD_PARTY_NOTICES.md describes the rtl_tcp images
+  and does not cover a tracker image yet (it says so before its first
+  section).
 
 ## Measured here (Seeed MeshTracker X1, LR2021 ROM 1.24, 2026-11-07)
 

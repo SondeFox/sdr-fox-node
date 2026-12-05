@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 #
 # Offline validation of the SX127x resynthesis path against real recordings,
 # decoded by an independent decoder (libsonde's `sonde_replay`).

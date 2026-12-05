@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Builds for a stand-in server only (FOXNODE_SONDEHUB_MOCK): run SondeFox's
 // golden vectors through this build of its uploader library, on the device.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 """Checks of sondehub_version.decide() on throwaway repositories.
 
   python3 firmware/tools/test_sondehub_version.py

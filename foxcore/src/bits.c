@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 #include "fox/bits.h"
 
 void fox_bitclock_init(fox_bitclock_t *bc, uint64_t tick_hz, uint32_t bit_rate, uint64_t t_start)

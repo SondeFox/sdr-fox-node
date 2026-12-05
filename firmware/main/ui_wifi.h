@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Wi-Fi helpers for the on-device UI. Plain C (host-testable).
 #pragma once

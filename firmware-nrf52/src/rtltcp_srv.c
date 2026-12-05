@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // rtl_tcp server on lwIP's raw API, same behaviour as the ESP32 build
 // (firmware/main/rtltcp_server.c): one client at a time (another is refused

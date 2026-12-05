@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // The netif glue (TinyUSB NET <-> lwIP "ethernetif", DHCP server on a custom
 // esp_netif) follows ESP-IDF's sta2eth example (examples/network/sta2eth,

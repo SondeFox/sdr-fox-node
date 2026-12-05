@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 """Decide whether this build is a release, and write the answer to a header.
 
 SondeHub admits uploader software by name and version, so only the exact code

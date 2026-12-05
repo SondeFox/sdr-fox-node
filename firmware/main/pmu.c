@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // AXP2101 / AXP192 rails, charger and battery for the LilyGO T-Beam. Register
 // meanings from the X-Powers datasheets (AXP2101 V1.4, AXP192 CN), cross-

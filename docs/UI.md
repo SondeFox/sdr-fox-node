@@ -1,6 +1,6 @@
 # On-device UI (button + OLED)
 
-Design specification for the status and settings UI on boards with a button and a 128x64 OLED (first: Meshnology W12). It was written before the code (three competing designs, judged against hardware research) and the code follows it; where they differ, the code and tests win and this file is updated. Licence: MIT OR Apache-2.0.
+Design specification for the status and settings UI on boards with a button and a 128x64 OLED (first: Meshnology W12). It was written before the code (three competing designs, judged against hardware research) and the code follows it; where they differ, the code and tests win and this file is updated. Licence: Apache-2.0.
 
 ### 0. Decisions at a glance
 
@@ -317,7 +317,7 @@ void ui_btn_disarm(ui_btn_t *b);
 - **Grouped passwords.** When the large text is a password of exactly 12 characters, all from the generator alphabet, it is drawn in groups of 4 with a 4 px gap after characters 4 and 8 (12 x 9 + 2 x 4 = 116 px). The gaps are not characters. Small text never groups.
 - **Licences.**
   - `firmware/main/fonts/COPYING` is the X.Org misc-misc COPYING file.
-  - The generator is `tools/bdf2c.py` (MIT OR Apache-2.0).
+  - The generator is `tools/bdf2c.py` (Apache-2.0).
   - Add both to `PROVENANCE.md`.
 
 #### 5.2 Colour bands

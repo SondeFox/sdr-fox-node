@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 // Host stand-in: the console is never connected in the test.
 #pragma once
 #include <stdbool.h>

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Draws a ui_screen_t into the canonical (unshifted) 128x64 frame: fonts,
 // inverted rows/cells, bar cells, the large line and the JOIN QR code.

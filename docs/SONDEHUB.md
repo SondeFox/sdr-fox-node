@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 # SondeHub upload from the node
 
 A node in [tracker mode](TRACKER.md) can send the sondes it decodes to
