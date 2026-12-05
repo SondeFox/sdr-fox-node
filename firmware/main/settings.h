@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 // Persistent node settings (NVS) shared by the web UI, the on-device UI and
 // the engine. The layout and the rules are portable (settings_types.h,
 // settings_rules.h) so the host tests use the same code.

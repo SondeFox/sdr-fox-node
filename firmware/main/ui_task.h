@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // The on-device UI task (docs/UI.md): button, OLED, battery, the state
 // machine in ui.c, and the effects it asks for. Runs on core 0 at priority 2.

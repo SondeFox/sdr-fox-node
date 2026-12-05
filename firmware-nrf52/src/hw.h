@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // nRF52840 basics for the X1 build: clocks, time, GPIO, the software
 // watchdog, fault capture and restarts (normal or into the bootloader).

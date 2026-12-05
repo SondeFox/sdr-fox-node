@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Native-IQ path: front ends that hand us real complex samples (LR2021 raw
 // CS16 route, ESP32 Wi-Fi baseband capture, ...) go through this instead of

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // 1-bit framebuffer for 128x64 monochrome OLEDs, stored in SSD1306 page
 // order: 8 pages of 128 bytes, each byte a column of 8 pixels, bit 0 on top.

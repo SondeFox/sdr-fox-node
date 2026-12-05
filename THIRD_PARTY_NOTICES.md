@@ -1,9 +1,10 @@
 # Third-party notices
 
-These notices cover the binary firmware images in this release. The source code of
-this project (`foxcore`, `firmware/main`, `firmware-nrf52/src`, `firmware-nrf52/ld`
-and the tools) is licensed MIT OR Apache-2.0, as stated in the repository's
-`LICENSE-MIT` and `LICENSE-APACHE` files, and is not listed further.
+These notices cover the third-party code in the binary firmware images listed
+below. The source code of this project (`foxcore`, `firmware/main`,
+`firmware-nrf52/src`, `firmware-nrf52/ld` and the tools) is licensed as the
+Licence section of the repository's `README.md` states (see `LICENSE`), and is
+not listed further.
 
 | Release file | Board (chip) | What it contains |
 |---|---|---|

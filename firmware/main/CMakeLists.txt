@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 idf_component_register(
     SRCS "main.c" "engine.c" "rtltcp_server.c" "net.c" "http_ui.c" "settings.c"
          "sx127x.c" "fe_sx127x.c" "fe_testgen.c" "lr20xx.c" "fe_lr2021.c" "net_usb.c" "logbuf.c"

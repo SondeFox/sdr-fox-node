@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Host-side model of an SX127x in continuous FSK mode with the bit
 // synchronizer off: LO mix -> channel filter (RxBw, single-sided) -> FM

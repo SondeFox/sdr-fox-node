@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // LR20xx command layer against a mock chip. The mock decodes every SPI
 // frame, keeps the state the raw-capture rules depend on, and flags any frame

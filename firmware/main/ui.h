@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // On-device UI state machine (plain C, host-testable, no clock: every call
 // carries now_ms). The firmware feeds it button events and a status model

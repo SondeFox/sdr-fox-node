@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 """Drive and inspect the node's on-device UI over HTTP (docs/UI.md §14-15.8).
 
 Standard library only. Default node: http://192.168.7.1 (USB); use

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Minimal DHCPv4 server for the USB link (RFC 2131/2132). One host is
 // normal; four leases cover a phone and a computer swapping the cable.

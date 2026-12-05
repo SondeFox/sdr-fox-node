@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Power-management chip on boards whose rails it switches (LilyGO T-Beam:
 // AXP2101 on v1.2, AXP192 on v1.0/v1.1, both at I2C 0x34 on the OLED's bus).

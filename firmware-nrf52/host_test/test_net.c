@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Host test of the X1 firmware's network side: the real dhcpd.c, web.c,
 // rtltcp_srv.c, iqengine.c, store.c and log.c on the real lwIP, with the

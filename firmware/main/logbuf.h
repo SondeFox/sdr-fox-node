@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 // Recent log lines kept in RAM and served at /api/log, so the node stays
 // observable when its USB port is a network device instead of a console.
 #pragma once

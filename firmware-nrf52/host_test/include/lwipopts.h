@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 // The firmware's lwIP options, plus loopback so test clients in the same
 // stack can connect to the node's own address, and 64-bit host alignment.
 #pragma once

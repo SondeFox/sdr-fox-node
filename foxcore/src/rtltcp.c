@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 #include "fox/rtltcp.h"
 
 static void put_be32(uint8_t *p, uint32_t v)

@@ -144,7 +144,7 @@ is required, not optional.
   needs a CIC/FIR decimator on the chip (the h0m3us3r ESP32-S3 variant
   decimates 16 MS/s to 250 kS/s with the S3's SIMD unit) ahead of
   `fox/iqconv.h`. Because of the GPL licence, a front end built on that code
-  should live in a separate GPL module, not in this MIT/Apache tree.
+  should live in a separate GPL module, not in this Apache-2.0 tree.
 
 ## Links to the phone
 
@@ -460,6 +460,5 @@ gain sensitivity.
 
 `sdr-fox` is a host-side Rust workspace (USB drivers, DSP, bindings). This is
 ESP-IDF C firmware with its own toolchain and release cadence. The two share
-a protocol (rtl_tcp), not code. Licence is MIT OR Apache-2.0, matching
-sdr-fox. rtl_tcp is implemented from the documented wire protocol, with no
-GPL code.
+a protocol (rtl_tcp), not code. Licence is Apache-2.0. rtl_tcp is
+implemented from the documented wire protocol, with no GPL code.

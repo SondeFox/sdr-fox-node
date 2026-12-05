@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // The firmware side of the on-device UI (docs/UI.md §12.4, §9): samples the
 // button every 10 ms, rebuilds the status model every 500 ms, renders through

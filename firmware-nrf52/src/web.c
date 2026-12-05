@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Small HTTP/1.0-style server on lwIP's raw API: one request per connection,
 // then close. The subset of the ESP32 http_ui.c API this board needs:

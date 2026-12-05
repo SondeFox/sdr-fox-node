@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 """Spur survey over rtl_tcp, to compare two hardware states (e.g. the X1's GPS
 module on and off).
 

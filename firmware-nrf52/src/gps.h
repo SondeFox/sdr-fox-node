@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // The X1's GPS module: held fully off by default (main and backup supplies
 // off, every signal pin low or disconnected so nothing back-powers it). A

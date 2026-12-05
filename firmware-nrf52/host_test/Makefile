@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 #
 # Host test of the X1 firmware's network side (see test_net.c):
 #   make -C firmware-nrf52/host_test test

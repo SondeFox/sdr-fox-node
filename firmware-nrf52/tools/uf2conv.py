@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 """Convert an Intel HEX file to UF2 for the Adafruit nRF52 bootloader.
 
   uf2conv.py app.hex -o app.uf2 [--family 0xADA52840]

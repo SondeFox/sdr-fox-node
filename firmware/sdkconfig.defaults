@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 # --- timing: the engine timestamps DIO2 edges with the CPU cycle counter, so
 # the clock must not scale.
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y

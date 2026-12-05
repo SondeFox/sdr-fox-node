@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // IQ resynthesizer: turns a front end's demodulated level stream back into
 // complex baseband so an unmodified SDR client (rtl_tcp, cu8) can run its own
