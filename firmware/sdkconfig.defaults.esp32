@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 # Classic ESP32 (T3, T-Beam, Heltec V2): no PSRAM, so lwIP and Wi-Fi share
 # about 57 KB of internal RAM while streaming, and every frame in flight is
 # held twice (an lwIP pbuf and a Wi-Fi TX copy). An 8-segment send window

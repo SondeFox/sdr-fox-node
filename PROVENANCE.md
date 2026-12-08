@@ -144,6 +144,9 @@ byte layouts, pin numbers, measured limits) were re-implemented.
   - NCM capabilities ETH_FILTER | NTB_INPUT_SIZE as in that example;
   - USB power-event start-up order from TinyUSB's `hw/bsp/nrf/family.c`.
   The transmit timeout and stall rules are this project's (as in `net_usb.c`).
+  Both files carry the MIT notice of the example file they follow
+  (`src/main.c`, `src/usb_descriptors.c`) and are tagged
+  `Apache-2.0 AND MIT`.
 - **Third-party code, fetched by `firmware-nrf52/tools/fetch_deps.sh` at
   pinned commits, not vendored:**
   - TinyUSB (MIT)

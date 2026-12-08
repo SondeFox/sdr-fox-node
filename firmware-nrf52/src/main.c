@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // sdr-fox-node for the Seeed SenseCAP MeshTracker X1 (nRF52840 + LR2021):
 // an rtl_tcp IQ source over a USB network cable (CDC-NCM, 192.168.7.1).

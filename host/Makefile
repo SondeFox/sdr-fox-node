@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 # Host build: core unit tests, foxsim (offline render / rtl_tcp simulator) and
 # the portable on-device UI (docs/UI.md §12.1, §15).
 CC ?= cc
@@ -95,6 +95,7 @@ test: $(BUILD)/test_core $(BUILD)/test_lr20xx $(addprefix $(BUILD)/,$(UI_TESTS))
 	./$(BUILD)/test_ui_render
 	@$(MAKE) --no-print-directory uisim-smoke
 	@$(MAKE) --no-print-directory qr-zbar
+	@sh ../tools/check_licence.sh
 
 # uisim scripted: tap to WI-FI, hold into its menu, walk away 31 s, then a
 # 2 s press shown while still held (row 1: let go: Wi-Fi setup).

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 #
 # Bring-up checks for a freshly flashed MeshTracker X1, over the USB link:
 #   firmware-nrf52/tools/x1_check.sh [seconds]

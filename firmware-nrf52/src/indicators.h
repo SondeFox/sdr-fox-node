@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // The X1's only local UI: three LEDs, one button, and the battery.
 //   blue   USB: slow blink = no host, on = host configured us, fast = suspended

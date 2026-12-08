@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Settings rules shared by the web UI and the device (docs/UI.md §11.2-11.3).
 // Plain C: no ESP-IDF headers, so the host tests run the same code.

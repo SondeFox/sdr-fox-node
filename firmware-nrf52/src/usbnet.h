@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // The X1's only link: a USB CDC-NCM network device at 192.168.7.1/24, with
 // a DHCP server (no router, no DNS) and mDNS (sdrfox.local, _rtl-tcp._tcp,

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Rules every settings change goes through, from the web UI or the device:
 // ranges, the network-link rule and the stored-blob migration. Plain C.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 #
 # Flash the X1 over USB serial DFU (Adafruit nRF52 bootloader):
 #   tools/flash.sh build/sdr-fox-node-x1.zip [/dev/cu.usbmodemXXXX]

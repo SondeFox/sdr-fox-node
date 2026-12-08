@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // TinyUSB configuration for the X1: a CDC-NCM network device (the link) and,
 // unless USB_CONSOLE=0, a CDC-ACM console (logs, 1200-baud touch into the

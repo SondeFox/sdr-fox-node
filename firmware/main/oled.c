@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Init table and timing follow the SSD1315 datasheet (Rev 0.10: charge-pump
 // power-on sequence, 400 kHz I2C limit) and the SSD1306 command set. The

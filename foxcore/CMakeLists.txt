@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 # ESP-IDF component wrapper for the portable core. The host build uses
 # host/Makefile instead.
 idf_component_register(

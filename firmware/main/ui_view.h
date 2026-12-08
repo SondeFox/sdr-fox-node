@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Screen text for the on-device UI: ui_view() turns the state machine and its
 // model into 8 rows of 21 characters plus attributes; ui_raster() then draws

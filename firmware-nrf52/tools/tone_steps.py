@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT OR Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 """Retune check over rtl_tcp: step the centre frequency around a known
 spectral line and measure where the line lands in each capture.
 

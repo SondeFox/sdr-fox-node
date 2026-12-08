@@ -1,11 +1,9 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Provenance:
 //  - opcodes, parameter layouts, SPI framing: Semtech LR2021/LR2022/LR2012
 //    datasheet V2.1, cross-checked against RadioLib's LR2021 module (MIT,
 //    Jan Gromes et al.).
-//  - DC-DC switcher workaround register values: Semtech USP lr20xx driver
-//    (lr20xx_workarounds.c, BSD-3-Clause-Clear) as ported by RadioLib.
 //  - raw I/Q route: facts from lr2021-sdr (MIT) and SoapyLR20xx (MIT)
 //    documentation; see fe_lr2021.c.
 #include "lr20xx.h"

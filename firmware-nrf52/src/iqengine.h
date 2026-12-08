@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Sample path between the LR2021 reader and the rtl_tcp server, plus the
 // client-facing tuning state (the ESP32 engine's FE_KIND_IQ subset).

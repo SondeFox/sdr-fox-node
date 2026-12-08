@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Level-edge stream: the common currency between "1-bit" front ends and the
 // IQ resynthesizer.

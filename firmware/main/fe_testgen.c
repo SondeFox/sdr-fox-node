@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Radio-less test front ends, for bring-up of the Wi-Fi/rtl_tcp/client path
 // and for exercising both engine paths on real hardware:

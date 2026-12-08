@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: Apache-2.0
 //
 // Settings in one 4 KB flash page (0xEC000, between the application and the
 // bootloader; a firmware update does not touch it). The blob is the ESP32
