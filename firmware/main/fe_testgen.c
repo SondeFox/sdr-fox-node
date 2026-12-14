@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "clock.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "frontend.h"
 
@@ -32,7 +33,7 @@ static uint32_t xs(uint32_t *s)
 // ----------------------------------------------------------------- edges
 
 #define TG_RING 2048u
-static uint32_t s_buf[TG_RING];
+static uint32_t *s_buf; // made in tge_init: no RAM for it on a board whose radio runs
 static fox_edge_ring_t s_ring;
 static uint64_t s_next_q16;
 static uint64_t s_bit_q16, s_noise_q16;
@@ -44,6 +45,12 @@ static const int s_ladder[1] = {0};
 
 static esp_err_t tge_init(void)
 {
+    if (!s_buf) {
+        s_buf = heap_caps_malloc(TG_RING * sizeof(*s_buf), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT); // an ISR-rate path
+    }
+    if (!s_buf) {
+        return ESP_ERR_NO_MEM;
+    }
     fox_edge_ring_init(&s_ring, s_buf, TG_RING);
     s_bit_q16 = (clock_tick_hz() << 16) / 4800u;
     s_noise_q16 = (clock_tick_hz() << 16) / 20000u;
@@ -122,7 +129,7 @@ const frontend_t fe_testgen_edges = {
 #define IQ_SONDE_HZ 403000000u
 #define IQ_LUT 1024u
 
-static int16_t s_sin[IQ_LUT];
+static int16_t *s_sin; // IQ_LUT entries, made in tgi_init
 static uint64_t s_iq_last;
 static uint64_t s_iq_frac_q16; // ticks owed, Q16
 static uint32_t s_phase;
@@ -130,7 +137,7 @@ static uint32_t s_iq_rng = 0x1234ABCDu;
 static uint32_t s_tuned = IQ_SONDE_HZ;
 static uint32_t s_bit_ctr;
 static int32_t s_sym = 1;
-static int16_t s_iq_noise[256];
+static int16_t *s_iq_noise; // 256 entries, made in tgi_init
 static int32_t s_inc_mark, s_inc_space;
 
 static void tgi_recalc(void)
@@ -142,6 +149,13 @@ static void tgi_recalc(void)
 
 static esp_err_t tgi_init(void)
 {
+    if (!s_sin) {
+        s_sin = heap_caps_malloc(IQ_LUT * sizeof(*s_sin), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        s_iq_noise = heap_caps_malloc(256 * sizeof(*s_iq_noise), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    }
+    if (!s_sin || !s_iq_noise) {
+        return ESP_ERR_NO_MEM;
+    }
     for (uint32_t i = 0; i < IQ_LUT; ++i) {
         s_sin[i] = (int16_t)lrintf(3000.f * sinf(6.2831853f * (float)i / IQ_LUT));
     }

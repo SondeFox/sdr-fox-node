@@ -36,12 +36,15 @@ if [ "$build" = 1 ]; then
     (cd "$fw" && pio run -e "$env")
 fi
 
-# PlatformIO writes the .bin files; fall back to converting the ELFs.
-if [ ! -f "$b/bootloader.bin" ] && [ ! -f "$b/bootloader/bootloader.bin" ]; then
+# PlatformIO writes the .bin files; fall back to converting the ELFs (again
+# whenever an ELF is newer than the .bin a previous run converted).
+if [ ! -f "$b/bootloader.bin" ] && { [ ! -f "$b/bootloader/bootloader.bin" ] ||
+    [ "$b/bootloader/bootloader.elf" -nt "$b/bootloader/bootloader.bin" ]; }; then
     esptool --chip "$chip" elf2image --flash-mode dio --flash-freq "$freq" --flash-size "$size" \
         -o "$b/bootloader/bootloader.bin" "$b/bootloader/bootloader.elf"
 fi
-if [ ! -f "$b/firmware.bin" ] && [ ! -f "$b/sdr-fox-node.bin" ]; then
+if [ ! -f "$b/firmware.bin" ] && { [ ! -f "$b/sdr-fox-node.bin" ] ||
+    [ "$b/sdr-fox-node.elf" -nt "$b/sdr-fox-node.bin" ]; }; then
     esptool --chip "$chip" elf2image --flash-mode dio --flash-freq "$freq" --flash-size "$size" \
         --elf-sha256-offset 0xb0 -o "$b/sdr-fox-node.bin" "$b/sdr-fox-node.elf"
 fi

@@ -401,6 +401,7 @@ static void test_tcxo_session(void)
     CHECK(lr20xx_raw_start(&d, &c, &r) == LR20XX_ERR_XOSC);
     CHECK(!m.routed);
     CHECK(d.errors_after_setup & LR20XX_ERROR_HF_XOSC_START);
+    CHECK(d.failed_op == LR20XX_OP_CALIBRATE);
 }
 
 static void test_rom_and_patch_gates(void)

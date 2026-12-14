@@ -39,6 +39,8 @@ bool ui_p_visible(const ui_t *u, uint8_t page)
         return u->m.ap_up;
     case UI_PG_USB:
         return u->m.has_usb_otg;
+    case UI_PG_TRACKER:
+        return u->m.has_tracker;
     default:
         return false;
     }
@@ -441,6 +443,7 @@ static void on_page(ui_t *u, ui_btn_event_t ev, uint32_t now)
     }
     switch (u->page) {
     case UI_PG_HOME:
+    case UI_PG_TRACKER: // a status page with no menu: it takes a pocket hold as HOME does
         screen_off(u, now);
         break;
     case UI_PG_WIFI:
@@ -1045,7 +1048,7 @@ uint8_t ui_shift(const ui_t *u)
     return SHIFT[u->shift_idx & 3u];
 }
 
-static const char *const PAGE_NAME[UI_PG_COUNT] = {"home", "wifi", "qr", "usb", "radio", "node"};
+static const char *const PAGE_NAME[UI_PG_COUNT] = {"home", "wifi", "qr", "usb", "radio", "node", "tracker"};
 static const char *const MENU_NAME[] = {NULL, "wifi", "usb", "radio", "node"};
 static const char *const EDIT_NAME[] = {"channel", "usb_mode", "frontend", "screen"};
 static const char *const STATE_NAME[UI_ST_COUNT] = {
@@ -1060,8 +1063,8 @@ static const char *page_name(uint8_t p)
 
 const char *ui_state_name(const ui_t *u)
 {
-    static const char *const PAGES[UI_PG_COUNT] = {"page:home", "page:wifi", "page:qr",
-                                                   "page:usb", "page:radio", "page:node"};
+    static const char *const PAGES[UI_PG_COUNT] = {"page:home", "page:wifi",  "page:qr",     "page:usb",
+                                                   "page:radio", "page:node", "page:tracker"};
     static const char *const MENUS[] = {"menu", "menu:wifi", "menu:usb", "menu:radio", "menu:node"};
     static const char *const EDITS[] = {"edit:channel", "edit:usb_mode", "edit:frontend", "edit:screen"};
     static const char *const CONFIRMS[] = {"confirm:wifi_off", "confirm:serial_once", "confirm:restart"};

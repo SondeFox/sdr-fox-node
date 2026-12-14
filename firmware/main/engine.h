@@ -36,6 +36,7 @@ typedef struct {
     bool rate_too_high;      // the client asked for more: its stream has gaps
     uint32_t center_hz;
     uint32_t listen_hz;
+    int32_t lo_offset_hz;    // native IQ: the chip's LO sits this far from center_hz
     uint32_t fe_min_hz, fe_max_hz; // the radio's tunable range (0, 0: not reported)
     bool freq_out_of_range;  // the radio is parked outside it: noise only
     int32_t carrier_offset_hz;

@@ -35,11 +35,14 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "frontend.h"
+#include "gnss.h"
 #include "net.h"
 #include "net_usb.h"
 #include "oled.h"
 #include "rtltcp_server.h"
 #include "settings.h"
+#include "sondehub.h"
+#include "tracker.h"
 #include "ui.h"
 #include "ui_button.h"
 #include "ui_fb.h"
@@ -236,6 +239,44 @@ static void build_model(ui_model_t *m)
     m->heap_free = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     m->psram_free = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
     m->reset = reset_name(esp_reset_reason());
+
+    // Decoding on the node, its upload, and the GPS or clock (the TRACKER
+    // page): three short copies, as everything above.
+    tracker_status_t ts;
+    tracker_status(&ts);
+    m->has_tracker = ts.running;
+    static const uint8_t trk[] = {UI_TRK_OFF, UI_TRK_IDLE, UI_TRK_CLIENT, UI_TRK_DECODING, UI_TRK_REPLAY};
+    m->trk_state = ts.state < sizeof(trk) ? trk[ts.state] : UI_TRK_OFF;
+    m->trk_n_freqs = ts.n_freqs;
+    const float load = ts.load * 100.0f;
+    m->trk_load_pct = (uint8_t)(load > 0 ? load < 255 ? load + 0.5f : 255 : 0);
+    m->trk_overload = ts.overload;
+    m->trk_freq_hz = ts.freq_hz;
+    m->trk_frames = ts.frames;
+    m->trk_sonde = ts.have_sonde;
+    memcpy(m->trk_serial, ts.serial, sizeof(m->trk_serial));
+    m->trk_serial[sizeof(m->trk_serial) - 1] = 0;
+    m->trk_type = ts.type;
+    m->trk_alt_m = ts.alt_m > -1e6 && ts.alt_m < 1e6 ? (int32_t)(ts.alt_m + (ts.alt_m < 0 ? -0.5 : 0.5)) : INT32_MIN; // NaN fails both
+    m->trk_age_s = ts.age_s;
+
+    sondehub_status_t hs;
+    sondehub_status(&hs);
+    static const uint8_t up[] = {UI_UP_OFF,       UI_UP_NO_CALLSIGN, UI_UP_NO_CLOCK, UI_UP_NO_UPLINK,
+                                 UI_UP_WAITING,   UI_UP_READY,       UI_UP_BLOCKED};
+    m->up_state = !hs.running ? UI_UP_NONE : hs.state < sizeof(up) ? up[hs.state] : UI_UP_BLOCKED;
+    m->up_wait = (uint16_t)(hs.waiting < 0xffff ? hs.waiting : 0xffff);
+    m->up_sent = hs.uploaded;
+
+    m->gps_state = UI_GPS_NONE;
+    if (gnss_built()) {
+        gnss_status_t gs;
+        gnss_status(&gs);
+        m->gps_state = !gs.enabled ? UI_GPS_OFF : !gs.seen ? UI_GPS_NO_MODULE : gs.valid ? UI_GPS_FIX : UI_GPS_SEARCH;
+        m->gps_sats = (uint8_t)(gs.sats < 0 ? 0 : gs.sats > 255 ? 255 : gs.sats);
+    }
+    static const uint8_t clk[] = {UI_CLK_NONE, UI_CLK_SERVER, UI_CLK_GPS, UI_CLK_HAND};
+    m->clock_src = clk[net_clock_source() & 3];
 }
 
 // ---------------------------------------------------------------- effects

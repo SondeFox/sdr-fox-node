@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+# The ESP32-S3 boards' table (all have 16 MB of flash): partitions.csv with a
+# 4 MB sondelog for the SondeHub record (sondehub_record.h), room for more
+# than the 30 minutes per sonde type SondeHub asks to see from a new
+# uploader. nvs, phy_init and the app are where partitions.csv has them.
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     0x9000,   0x6000,
+phy_init, data, phy,     0xf000,   0x1000,
+factory,  app,  factory, 0x10000,  0x300000,
+sondelog, data, spiffs,  0x310000, 0x400000,

@@ -90,11 +90,14 @@ def cmd_screen(a):
     print(save_screen(a.base, a.out), "->", a.out)
 
 
+MAX_PAGES = 8  # more than the carousel ever has (7 with TRACKER)
+
+
 def cmd_walk(a):
     os.makedirs(a.outdir, exist_ok=True)
     http(a.base, "/api/ui/press", "ev=home")
     seen = []
-    for i in range(8):
+    for i in range(MAX_PAGES):
         code, ui = get_json(a.base, "/api/ui")
         page = ui["page"]
         if page in seen:
@@ -132,8 +135,16 @@ def cmd_isolation(a):
     n = 0
     while time.time() - t0 < a.seconds:
         http(a.base, "/api/ui/press", "ev=home")
-        for _ in range(6):
-            http(a.base, "/api/ui/press", "ev=short")
+        # Once round the carousel: tap until HOME shows again (4 to 7 pages by
+        # board and firmware), so the hold below lands on HOME (screen off).
+        home = False
+        for _ in range(MAX_PAGES):
+            code, body, _ = http(a.base, "/api/ui/press", "ev=short")
+            if code == 200 and json.loads(body).get("page") == "home":
+                home = True
+                break
+        if not home:
+            http(a.base, "/api/ui/press", "ev=home")
         code, _, _ = http(a.base, "/api/ui/press", "ms=2500")  # 20 Hz row-1 updates
         time.sleep(2.8)
         http(a.base, "/api/ui/press", "ev=home")

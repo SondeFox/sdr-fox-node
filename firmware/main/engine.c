@@ -17,6 +17,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "settings.h"
+#include "tracker.h"
 
 static const char *TAG = "engine";
 
@@ -130,6 +131,9 @@ typedef struct {
     uint32_t fe_lo, fe_hi; // front end's tunable range
     int32_t carrier_off;
     bool carrier_in_span;
+    // tracker mode: the centre the tracker last asked for; 0 while a client
+    // has the radio or the tracker has nothing to listen to
+    uint32_t trk_centre;
     // DSP
     fox_synth_t synth;
     fox_afc_t afc;
@@ -323,10 +327,11 @@ static void relisten(void)
     if (s_fe->kind == FE_KIND_IQ) {
         // A native-IQ front end captures the whole span around its LO: no
         // sweeps, no AFC (the client sees the real spectrum and does its own
-        // channel search), the listen modes do not apply.
+        // channel search), the listen modes do not apply. The LO may sit
+        // off the centre; the converter shifts the IQ back (lo_offset_hz).
         E.listen = E.center;
         E.scan = SCAN_OFF;
-        tune_fe(E.center, true);
+        tune_fe((uint32_t)((int64_t)E.center + s_fe->lo_offset_hz), true);
         return;
     }
     tune_fe(E.listen + E.afc.correction_hz, true);
@@ -489,6 +494,10 @@ static void handle_msgs(void)
             flush_full();
             fox_synth_restart(&E.synth, render_horizon());
             ESP_LOGI(TAG, "client %s", E.client ? "connected" : "gone");
+            // The SDR client always wins the radio; the tracker gets it back
+            // (and retunes, see tracker_tick) when the client has gone.
+            E.trk_centre = 0;
+            tracker_set_preempted(E.client);
             if (!E.client) {
                 // Idle at the native rate: a client that asked for 2.4 MS/s
                 // must not leave core 1 saturated after it has gone.
@@ -574,15 +583,53 @@ static void render_edges(void)
     }
 }
 
+// Tracker mode: with no client, listen where the tracker wants to.
+static void tracker_tick(void)
+{
+    if (E.client || s_fe->kind != FE_KIND_IQ) {
+        return;
+    }
+    const uint32_t want = tracker_wanted_centre();
+    if (want == E.trk_centre) {
+        return;
+    }
+    E.trk_centre = want;
+    if (want) {
+        // The tracker takes the radio (first time, after a client, or when
+        // it is switched on later): a client's manual gain and its ppm
+        // correction were that client's own. Back to the node's settings.
+        if (!E.agc) {
+            E.agc = true;
+            s_fe->set_gain(true, E.gain);
+        }
+        if (E.client_ppm) {
+            E.client_ppm = 0;
+            fox_afc_reset(&E.afc);
+        }
+        E.center = want;
+        relisten();
+    }
+}
+
 static void render_iq(void)
 {
     static int16_t in[2 * 256];
+    // No client and the tracker is listening: it gets the raw samples, and
+    // nothing is converted for the wire.
+    const bool to_tracker = !E.client && E.trk_centre != 0;
     for (int guard = 0; guard < 64; ++guard) {
         double rate = E.iq_rate;
         size_t n = s_fe->read_iq(in, 256, &rate);
         if (rate > 0 && fabs(rate - E.iq_rate) > E.iq_rate * 1e-5) {
             E.iq_rate = rate;
             fox_iqconv_set_rates(&E.conv, rate, E.rate);
+        }
+        if (to_tracker) {
+            tracker_push_iq(in, n, E.iq_rate, (uint32_t)((int64_t)E.center + s_fe->lo_offset_hz));
+            if (n < 256) {
+                break;
+            }
+            continue;
         }
         size_t off = 0;
         while (off < n) {
@@ -704,6 +751,7 @@ static void publish_status(void)
     st.rate_too_high = rate_too_high(E.rate);
     st.center_hz = E.center;
     st.listen_hz = E.listen;
+    st.lo_offset_hz = s_fe->kind == FE_KIND_IQ ? s_fe->lo_offset_hz : 0;
     if (s_status.frontend_ok && s_fe->range) {
         st.fe_min_hz = E.fe_lo;
         st.fe_max_hz = E.fe_hi;
@@ -785,6 +833,10 @@ static void engine_task(void *arg)
     fox_afc_init(&E.afc, 0.5f, 0.015f, 8000);
     fox_snr_init(&E.snr, 0.2f);
     fox_iqconv_init(&E.conv, E.iq_rate, E.rate, 1.0f / 32.f, 1e-3f);
+    if (s_fe->kind == FE_KIND_IQ) {
+        // LO at centre + offset: a signal at the centre arrives at -offset.
+        fox_iqconv_set_shift(&E.conv, (float)s_fe->lo_offset_hz);
+    }
     if (s_status.frontend_ok) {
         s_fe->set_gain(true, E.gain);
         apply_settings(true);
@@ -802,6 +854,7 @@ static void engine_task(void *arg)
         E.now = clock_now64(&E.clk);
         handle_msgs();
         if (s_status.frontend_ok) {
+            tracker_tick();
             if (s_fe->poll) {
                 s_fe->poll(E.now);
             }
@@ -870,7 +923,10 @@ esp_err_t engine_start(void)
         xQueueSend(s_free_q, &b, 0);
         ++n;
     }
-    E.scratch = heap_caps_malloc(sizeof(engine_block_t), MALLOC_CAP_8BIT);
+    // Where output nobody takes is written: never read, so PSRAM where the pool is there too.
+    E.scratch = heap_caps_malloc_prefer(sizeof(engine_block_t), 2,
+                                        (psram ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL) | MALLOC_CAP_8BIT,
+                                        MALLOC_CAP_8BIT);
     if (n < 3 || !E.scratch) {
         ESP_LOGE(TAG, "not enough memory for the block pool (%u blocks)", (unsigned)n);
         return ESP_ERR_NO_MEM;

@@ -373,7 +373,7 @@ static bool parse_payload(const char *p, char ssid[64], char pass[128])
     return !strcmp(p, ";");
 }
 
-#define N_VARIANTS 16
+#define N_VARIANTS 20 // 16-19: the TRACKER page is in the carousel
 
 static ui_model_t variant(int k)
 {
@@ -456,6 +456,53 @@ static ui_model_t variant(int k)
         m.usb_suspended = true;
         m.usb_failed = true;
         m.usb_net_running = false;
+        break;
+    case 16: // TRACKER decoding, every number at its largest, no type name
+        fx_tracker(&m);
+        m.trk_freq_hz = m.trk_frames = m.trk_age_s = m.up_sent = UINT32_MAX;
+        m.trk_load_pct = m.gps_sats = 255;
+        m.up_wait = UINT16_MAX;
+        m.trk_alt_m = 2000000000;
+        snprintf(m.trk_serial, sizeof(m.trk_serial), "%s", "ABCDEFGHIJKLMNO"); // 15: all that fits
+        m.trk_type = NULL;
+        break;
+    case 17: // TRACKER overloaded on 255 frequencies; a serial that is not text
+             // and has no terminator, a long type name; no OTG, no GPS
+        fx_tracker(&m);
+        m.has_usb_otg = false;
+        m.usb_net_running = m.usb_host = false;
+        m.ap_forced = true;
+        m.trk_n_freqs = 255;
+        m.trk_overload = true;
+        m.trk_alt_m = -2000000000;
+        m.trk_age_s = UINT32_MAX;
+        memset(m.trk_serial, 0xe9, sizeof(m.trk_serial));
+        m.trk_serial[1] = '\t';
+        m.trk_type = "a type name longer than the row is wide";
+        m.up_state = UI_UP_BLOCKED;
+        m.gps_state = UI_GPS_NONE;
+        m.clock_src = UI_CLK_HAND;
+        break;
+    case 18: // TRACKER with values that are no state at all; AP down
+        fx_tracker(&m);
+        fx_ap_off(&m);
+        m.trk_state = m.up_state = m.gps_state = m.clock_src = 255;
+        m.trk_alt_m = INT32_MIN;
+        break;
+    case 19: // TRACKER paused by a client; no serial, no altitude, both restarts pending
+        fx_tracker(&m);
+        m.client = true;
+        m.client_link = UI_LINK_WIFI;
+        snprintf(m.peer, sizeof(m.peer), "%s", "255.255.255.255");
+        m.trk_state = UI_TRK_CLIENT;
+        m.trk_serial[0] = '\0';
+        m.trk_alt_m = INT32_MIN;
+        m.trk_age_s = 5999;
+        m.up_wait = 256;
+        m.up_sent = 99999999u;
+        m.usb_mode = USB_MODE_SERIAL;
+        m.frontend = FRONTEND_TESTGEN_IQ;
+        m.bat_mv = 3000;
         break;
     default: // everything at once
         memset(m.ssid, '"', 32);
@@ -569,7 +616,7 @@ static int n_seen;
 
 // Every state the fuzz must reach (and every note variant, by msg_id).
 static const char *const ALL_STATES[] = {
-    "boot", "off", "page:home", "page:wifi", "page:qr", "page:usb", "page:radio", "page:node",
+    "boot", "off", "page:home", "page:wifi", "page:qr", "page:usb", "page:radio", "page:node", "page:tracker",
     "menu:wifi", "menu:usb", "menu:radio", "menu:node", "edit:channel", "edit:usb_mode", "edit:frontend",
     "edit:screen", "confirm:wifi_off", "confirm:serial_once", "confirm:restart", "newpass", "restart_prompt",
     "recovery", "applying", "restarting", "note:cant_wifi_off", "note:cant_use_serial", "note:wifi_is_off",
@@ -708,6 +755,85 @@ static void test_fuzz(void)
     failures += missing;
     printf("ok   fuzz (%d variants x every page, %d distinct states covering all %d state kinds, %d screens)\n",
            N_VARIANTS, total_states, N_ALL, fuzz_screens);
+}
+
+// The TRACKER page is read-only and all numbers: every combination of its
+// states with every number at its ends, through the same checks as the fuzz
+// (21 printable cells per row, no inverted cells below row 0, ...). On top of
+// those: rows 3 and 5-7 are sized so that nothing in them is ever cut (no '~'),
+// and only the overload row is inverted.
+static void test_tracker_sweep(void)
+{
+    static const uint32_t U32[] = {0, 1, 99, 100, 5999, 6000, 99999, 100000, 3599999, 3600000, 999999999u, UINT32_MAX};
+    static const int32_t ALT[] = {INT32_MIN, INT32_MIN + 1, -2000000000, -10000, -9999, 0, 12345, 99999,
+                                  100000,    2000000000,    INT32_MAX};
+    static const uint8_t U8[] = {0, 1, 2, 99, 100, 255};
+    static const uint16_t U16[] = {0, 9, 99, 100, 256, UINT16_MAX};
+    static const char *const SERIAL[] = {"", "X1234567", "ABCDEFGHIJKLMNO", "\x01\x7f\xff~"};
+    static const char *const TYPE[] = {NULL, "", "RS41", "Horus v2", "a type name longer than the row is wide"};
+#define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
+    ui_model_t m = fx_base();
+    fx_tracker(&m);
+    fx_start(&U, &m);
+    fx_taps(&U, FX_TAPS_TRACKER);
+    CHECK(!strcmp(ui_state_name(&U), "page:tracker"));
+    const int before = fuzz_screens;
+    long cut = 0, inv = 0, big_frames = 0, big_freq = 0; // the last two: the sweep did reach the large values
+    int i = 0; // walks the value tables, one step per screen, each at its own pace
+    for (int trk = 0; trk <= UI_TRK_REPLAY + 1; ++trk) {
+        for (int up = 0; up <= UI_UP_BLOCKED + 1; ++up) {
+            for (int gps = 0; gps <= UI_GPS_FIX + 1; ++gps) {
+                for (int clk = 0; clk <= UI_CLK_HAND + 1; ++clk) {
+                    for (int flags = 0; flags < 4; ++flags) {
+                        for (int rep = 0; rep < 12; ++rep, ++i) {
+                            m.trk_state = (uint8_t)trk;
+                            m.up_state = (uint8_t)up;
+                            m.gps_state = (uint8_t)gps;
+                            m.clock_src = (uint8_t)clk;
+                            m.trk_overload = flags & 1;
+                            m.trk_sonde = flags & 2;
+                            m.trk_freq_hz = U32[i % N(U32)];
+                            m.trk_frames = U32[(i / 17) % N(U32)];
+                            m.trk_age_s = U32[(i / 3) % N(U32)];
+                            m.up_sent = U32[(i / 5) % N(U32)];
+                            m.trk_alt_m = ALT[i % N(ALT)];
+                            m.trk_n_freqs = U8[(i / 5) % N(U8)];
+                            m.trk_load_pct = U8[(i / 7) % N(U8)];
+                            m.gps_sats = U8[(i / 11) % N(U8)];
+                            m.up_wait = U16[(i / 13) % N(U16)];
+                            snprintf(m.trk_serial, sizeof(m.trk_serial), "%s", SERIAL[i % N(SERIAL)]);
+                            m.trk_type = TYPE[(i / 4) % N(TYPE)];
+                            ui_set_model(&U, &m, fx_now);
+                            check_screen(&U, fx_no_hold(), fx_now);
+                            ui_screen_t s;
+                            ui_view(&U, fx_no_hold(), fx_now, &s);
+                            CHECK(U.st == UI_ST_PAGE && U.page == UI_PG_TRACKER && s.big_row < 0 && !s.qr);
+                            CHECK(!strncmp(s.row[0], "TRACKER    ", 11) && !strcmp(s.row[1], "tap:next hold:scr off"));
+                            const bool off = trk == UI_TRK_OFF || trk > UI_TRK_REPLAY;
+                            const uint8_t want_inv = !off && m.trk_overload ? 1u << 3 : 0;
+                            inv += s.inv_rows != want_inv;
+                            cut += strchr(s.row[3], '~') || strchr(s.row[5], '~') || strchr(s.row[6], '~') ||
+                                   strchr(s.row[7], '~');
+                            // A value never runs into its label: a pair keeps a space between.
+                            if (!off && !m.trk_overload) {
+                                cut += !strstr(s.row[3], " load");
+                                big_frames += m.trk_frames >= 100000;
+                            }
+                            big_freq += trk == UI_TRK_DECODING && m.trk_n_freqs <= 1 && m.trk_freq_hz >= 1000000000u;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    CHECK(cut == 0);
+    CHECK(inv == 0);
+    CHECK(big_frames > 0 && big_freq > 0);
+    check_all_holds(&U, fx_now); // and the last one under every hold phase
+    printf("ok   tracker sweep (%d screens: every state of the decoder, upload, GPS and clock, numbers at "
+           "their ends)\n",
+           fuzz_screens - before);
+#undef N
 }
 
 // ---------------------------------------------------------------- screens
@@ -1425,6 +1551,7 @@ int main(int argc, char **argv)
     test_raster_goldens();
     test_qr();
     test_fuzz();
+    test_tracker_sweep();
     test_sim_loader();
     if (failures) {
         printf("FAILED (%d)\n", failures);

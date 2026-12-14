@@ -3,6 +3,10 @@
 
 #include <math.h>
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 #if defined(ESP_PLATFORM)
 #include "esp_attr.h"
 #define FOX_HOT IRAM_ATTR
@@ -19,6 +23,12 @@ void fox_iqconv_init(fox_iqconv_t *c, double in_rate_hz, double out_rate_hz, flo
     c->have_cur = false;
     c->dc_i = c->dc_q = 0;
     c->dc_alpha = dc_alpha;
+    c->shift_hz = 0.f;
+    c->rot_i = 1.f;
+    c->rot_q = 0.f;
+    c->rot_di = 1.f;
+    c->rot_dq = 0.f;
+    c->rot_n = 0;
     c->scale = scale;
     c->in_count = c->out_count = c->clipped = 0;
     c->auto_rms = 0.f;
@@ -67,9 +77,35 @@ static void auto_gain(fox_iqconv_t *c)
     c->clip_window = 0;
 }
 
+// Per-input-sample rotation for the current shift and input rate. The phasor
+// itself keeps turning from where it was: no phase step in the output.
+static void shift_step(fox_iqconv_t *c)
+{
+    if (c->shift_hz == 0.f || !(c->in_rate_hz > 0)) {
+        c->rot_di = 1.f;
+        c->rot_dq = 0.f;
+        return;
+    }
+    const double w = 2.0 * M_PI * (double)c->shift_hz / c->in_rate_hz;
+    c->rot_di = (float)cos(w);
+    c->rot_dq = (float)sin(w);
+}
+
 void fox_iqconv_set_rates(fox_iqconv_t *c, double in_rate_hz, double out_rate_hz)
 {
     c->step_q32 = (uint64_t)llround(in_rate_hz / out_rate_hz * 4294967296.0);
+    c->in_rate_hz = in_rate_hz;
+    shift_step(c);
+}
+
+void fox_iqconv_set_shift(fox_iqconv_t *c, float shift_hz)
+{
+    c->shift_hz = shift_hz;
+    if (shift_hz == 0.f) {
+        c->rot_i = 1.f;
+        c->rot_q = 0.f;
+    }
+    shift_step(c);
 }
 
 static inline uint8_t to_u8(float v, uint64_t *clipped)
@@ -112,6 +148,23 @@ FOX_HOT size_t fox_iqconv_cs16(fox_iqconv_t *c, const int16_t *in, size_t n_in, 
                 c->dc_q += c->dc_alpha * (xq - c->dc_q);
                 xi -= c->dc_i;
                 xq -= c->dc_q;
+            }
+            if (c->shift_hz != 0.f) {
+                const float ri = c->rot_i, rq = c->rot_q;
+                const float ti = xi * ri - xq * rq;
+                xq = xi * rq + xq * ri;
+                xi = ti;
+                float ni = ri * c->rot_di - rq * c->rot_dq;
+                float nq = ri * c->rot_dq + rq * c->rot_di;
+                if (++c->rot_n >= 4096u) {
+                    // Float rounding would let |phasor| drift; pull it back.
+                    const float g = 1.f / sqrtf(ni * ni + nq * nq);
+                    ni *= g;
+                    nq *= g;
+                    c->rot_n = 0;
+                }
+                c->rot_i = ni;
+                c->rot_q = nq;
             }
             if (!c->primed) {
                 c->prev_i = xi;

@@ -1124,12 +1124,334 @@ static void test_rescan(void)
     printf("ok   rescan\n");
 }
 
+// TRACKER (§6.8): the seventh page, there only while the firmware decodes on
+// this board; read-only, and a hold turns the screen off as on HOME.
+static void test_tracker(void)
+{
+    ui_fx_t fx[4];
+    ui_screen_t s;
+    ui_info_t info;
+    ui_model_t m = fx_base();
+    fx_tracker(&m);
+    fx_start(&U, &m);
+    CHECK(is(&U, "page:home"));
+    static const char *const ORDER[] = {"page:wifi", "page:qr",   "page:usb", "page:radio",
+                                        "page:node", "page:tracker", "page:home"};
+    for (int lap = 0; lap < 2; ++lap) {
+        for (int i = 0; i < 7; ++i) {
+            CHECK(play(&U, "s", fx, 4) == 0 && is(&U, ORDER[i])); // I2: a tap never emits
+        }
+    }
+    // With the other hidden pages gone too: no OTG (no USB), AP down (no QR).
+    m.has_usb_otg = false;
+    m.usb_net_running = m.usb_host = false;
+    fx_ap_off(&m);
+    fx_start(&U, &m);
+    static const char *const SHORT[] = {"page:wifi", "page:radio", "page:node", "page:tracker", "page:home"};
+    for (int i = 0; i < 5; ++i) {
+        fx_ev(&U, UI_BTN_SHORT);
+        CHECK(is(&U, SHORT[i]));
+    }
+    // Without has_tracker the page is skipped: NODE wraps to HOME, and no
+    // number of taps reaches it.
+    m = fx_base();
+    fx_start(&U, &m);
+    fx_taps(&U, 5);
+    CHECK(is(&U, "page:node"));
+    fx_ev(&U, UI_BTN_SHORT);
+    CHECK(is(&U, "page:home"));
+    for (int i = 0; i < 14; ++i) {
+        fx_ev(&U, UI_BTN_SHORT);
+        CHECK(U.page != UI_PG_TRACKER);
+    }
+
+    // The page and its names.
+    fx_tracker(&m);
+    fx_start(&U, &m);
+    fx_taps(&U, FX_TAPS_TRACKER);
+    ui_get_info(&U, &info);
+    CHECK(is(&U, "page:tracker") && !strcmp(info.state, "page") && !strcmp(info.page, "tracker") &&
+          !strcmp(info.origin, "tracker") && info.menu == NULL && info.n_items == 0 && info.cursor == -1);
+    CHECK(row_is(&U, 0, "TRACKER    WU     79%") && row_is(&U, 1, "tap:next hold:scr off"));
+    view(&U, &s);
+    CHECK(s.big_row < 0 && s.inv_rows == 0 && !s.qr);
+    // Hold feedback: the bar, then HOME's label.
+    CHECK(row1_is(&U, 650, "hold [\x7f\x7f\x7f\x7f\x7f\x7f\x7f       ]", false));
+    CHECK(row1_is(&U, 1200, "let go: screen off", true));
+    CHECK(row1_is(&U, 12000, "let go: RECOVERY", true));
+    // A hold turns the screen off (HOME's path) and emits nothing; the press
+    // that wakes it is used up, and it wakes on HOME.
+    CHECK(play(&U, "l", fx, 4) == 0);
+    CHECK(is(&U, "off") && !ui_screen_on(&U) && U.page == UI_PG_HOME && U.menu == UI_MENU_NONE);
+    CHECK(!ui_take_fx(&U, &fx[0]));
+    CHECK(play(&U, "s", fx, 4) == 0 && is(&U, "page:home") && ui_screen_on(&U));
+    // Hold after hold (a pocket): off, wake, off... never a menu, never an effect.
+    fx_taps(&U, FX_TAPS_TRACKER);
+    CHECK(is(&U, "page:tracker"));
+    for (int i = 0; i < 6; ++i) {
+        CHECK(play(&U, "l", fx, 4) == 0 && U.st != UI_ST_MENU && U.menu == UI_MENU_NONE);
+    }
+    CHECK(is(&U, "page:home")); // off, woken, off, woken, off, woken
+    // The other gestures: dead zone and cancel only say so; Recovery opens
+    // and its exit comes back here.
+    fx_start(&U, &m);
+    fx_taps(&U, FX_TAPS_TRACKER);
+    CHECK(play(&U, "t", fx, 4) == 0 && is(&U, "page:tracker") && row_is(&U, 1, "hold until bar fills"));
+    wait_ms(&U, 1600);
+    CHECK(play(&U, "c", fx, 4) == 0 && is(&U, "page:tracker") && row_is(&U, 1, "cancelled"));
+    CHECK(play(&U, "v", fx, 4) == 0 && is(&U, "recovery"));
+    CHECK(play(&U, "sl", fx, 4) == 0 && is(&U, "page:tracker"));
+    CHECK(play(&U, "vl", fx, 4) == 1 && fx[0].kind == UI_FX_RECOVER_LINKS);
+
+    // Losing has_tracker while the page shows: HOME (G7).
+    fx_start(&U, &m);
+    fx_taps(&U, FX_TAPS_TRACKER);
+    CHECK(is(&U, "page:tracker"));
+    ui_model_t gone = m;
+    gone.has_tracker = false;
+    fx_now += 500;
+    ui_set_model(&U, &gone, fx_now);
+    CHECK(is(&U, "page:home") && row_is(&U, 0, "HOME       WU     79%"));
+    CHECK(!ui_take_fx(&U, &fx[0]));
+    // ... and under a held press that release does nothing (I7): HOME's
+    // "screen off" is not what was held for.
+    fx_start(&U, &m);
+    fx_taps(&U, FX_TAPS_TRACKER);
+    press_down(&U);
+    press_hold_to(&U, 600);
+    ui_set_model(&U, &gone, fx_now);
+    CHECK(is(&U, "page:home") && U.swallow);
+    press_hold_to(&U, 1200);
+    CHECK(row1_is(&U, 1200, "tap:next hold:scr off", false));
+    CHECK(press_up(&U, UI_BTN_LONG, fx) == 0 && is(&U, "page:home") && ui_screen_on(&U));
+    // It coming back does not move the page.
+    fx_now += 500;
+    ui_set_model(&U, &m, fx_now);
+    CHECK(is(&U, "page:home"));
+
+    // Screen-off timeout from TRACKER: off, and the page becomes HOME.
+    m.screen_off = 3;
+    fx_start(&U, &m);
+    fx_taps(&U, FX_TAPS_TRACKER);
+    wait_ms(&U, 29000);
+    CHECK(is(&U, "page:tracker") && ui_screen_on(&U));
+    wait_ms(&U, 1100);
+    CHECK(is(&U, "off") && U.page == UI_PG_HOME);
+    // Nothing on the page wakes the screen: only link events do (§5.9).
+    ui_model_t heard = m;
+    heard.trk_frames += 50;
+    heard.trk_age_s = 0;
+    heard.trk_overload = true;
+    fx_now += 500;
+    ui_set_model(&U, &heard, fx_now);
+    CHECK(is(&U, "off") && !ui_screen_on(&U));
+    printf("ok   tracker_page\n");
+}
+
+static bool tracker_row(const ui_model_t *m, int r, const char *text, bool inv)
+{
+    fx_start(&U, m);
+    fx_taps(&U, m->ap_up ? FX_TAPS_TRACKER : FX_TAPS_TRACKER - 1);
+    ui_screen_t s;
+    view(&U, &s);
+    if (strcmp(ui_state_name(&U), "page:tracker") != 0 || !!(s.inv_rows & (1u << r)) != inv) {
+        fprintf(stderr, "    %s, row %d inv %d, want page:tracker and inv %d\n", ui_state_name(&U), r,
+                !!(s.inv_rows & (1u << r)), inv);
+        return false;
+    }
+    return row_is(&U, r, text);
+}
+
+// Every text of the TRACKER page (§6.8), value by value.
+static void test_tracker_rows(void)
+{
+    ui_model_t b = fx_base();
+    fx_tracker(&b);
+    ui_model_t m;
+    // Row 2: the decoder's state.
+    static const struct {
+        uint8_t st, n;
+        uint32_t hz;
+        const char *row;
+    } R2[] = {
+        {UI_TRK_OFF, 1, 404000000u, "off (set on web page)"},
+        {UI_TRK_IDLE, 0, 0, "on: nothing to decode"},
+        {UI_TRK_CLIENT, 3, 404000000u, "paused: SDR client"},
+        {UI_TRK_REPLAY, 3, 404000000u, "decoding a recording"},
+        {UI_TRK_DECODING, 1, 404000000u, "decoding 404.0000 MHz"},
+        {UI_TRK_DECODING, 0, 405312500u, "decoding 405.3125 MHz"},
+        {UI_TRK_DECODING, 1, 868000000u, "decoding 868.0000 MHz"},
+        {UI_TRK_DECODING, 1, 2400000000u, "decodi~ 2400.0000 MHz"}, // §5.5's cut: no sonde band is there
+        {UI_TRK_DECODING, 2, 404000000u, "decoding      2 freqs"},
+        {UI_TRK_DECODING, 8, 404000000u, "decoding      8 freqs"},
+        {UI_TRK_DECODING, 255, 404000000u, "decoding    255 freqs"},
+        {200, 1, 404000000u, "off (set on web page)"}, // not a state: as off
+    };
+    for (size_t i = 0; i < sizeof(R2) / sizeof(R2[0]); ++i) {
+        m = b;
+        m.trk_state = R2[i].st;
+        m.trk_n_freqs = R2[i].n;
+        m.trk_freq_hz = R2[i].hz;
+        CHECK(tracker_row(&m, 2, R2[i].row, false));
+        // Off: nothing is being decoded, rows 3-5 are blank; else they show.
+        const bool off = R2[i].st == UI_TRK_OFF || R2[i].st > UI_TRK_REPLAY;
+        CHECK(row_is(&U, 3, off ? "" : "1234 frames  load 35%"));
+        CHECK(row_is(&U, 4, off ? "" : "X1234567         RS41"));
+        CHECK(row_is(&U, 5, off ? "" : "12345 m       3 s ago"));
+        CHECK(row_is(&U, 6, "uploaded 120   wait 2") && row_is(&U, 7, "GPS fix        7 sats"));
+        m.trk_overload = true; // off wins over the warning
+        CHECK(tracker_row(&m, 3, off ? "" : "OVERLOAD: input lost", !off));
+    }
+    // Row 3: frames and the decoder's load.
+    static const struct {
+        uint32_t frames;
+        uint8_t load;
+        const char *row;
+    } R3[] = {
+        {0, 0, "0 frames      load 0%"},
+        {1, 9, "1 frame       load 9%"},
+        {2, 10, "2 frames     load 10%"},
+        {99999, 99, "99999 frames load 99%"},
+        {99999, 100, "99999 frames load100%"},
+        {100000, 100, "100k frames  load100%"},
+        {9999999, 35, "9999k frames load 35%"},
+        {10000000, 35, "10M frames   load 35%"},
+        {UINT32_MAX, 255, "4294M frames load255%"},
+    };
+    for (size_t i = 0; i < sizeof(R3) / sizeof(R3[0]); ++i) {
+        m = b;
+        m.trk_frames = R3[i].frames;
+        m.trk_load_pct = R3[i].load;
+        CHECK(tracker_row(&m, 3, R3[i].row, false));
+    }
+    // Row 4: the sonde heard last.
+    static const struct {
+        const char *serial, *type, *row;
+    } R4[] = {
+        {"X1234567", "RS41", "X1234567         RS41"},
+        {"", "DFM", "no serial yet     DFM"},
+        {"", NULL, "no serial yet"},
+        {"23-2-12345", "DFM17", "23-2-12345      DFM17"},
+        {"ME0123456789", "iMet-54", "ME0123456789  iMet-54"},
+        {"ABCDEFGHIJKLMNO", "RS41", "ABCDEFGHIJKLMNO  RS41"}, // 15: all a serial can be
+        {"ABCDEFGHIJKLMNO", "M10", "ABCDEFGHIJKLMNO   M10"},
+        {"ABCDEFGHIJKLMNO", "Horus v2", "ABCDEFGHIJKLMNO Horu~"}, // the type gives way, not the name
+        {"ABCDEFGHIJKLMNO", NULL, "ABCDEFGHIJKLMNO"},
+        {"S\x01\xff", "a type name too long", "S??        a type nam"}, // not text: '?'; the type: 10 at most
+    };
+    for (size_t i = 0; i < sizeof(R4) / sizeof(R4[0]); ++i) {
+        m = b;
+        snprintf(m.trk_serial, sizeof(m.trk_serial), "%s", R4[i].serial);
+        m.trk_type = R4[i].type;
+        CHECK(tracker_row(&m, 4, R4[i].row, false));
+    }
+    m = b;
+    memset(m.trk_serial, 'Z', sizeof(m.trk_serial)); // no terminator: 15 are read
+    CHECK(tracker_row(&m, 4, "ZZZZZZZZZZZZZZZ  RS41", false));
+    // Row 5: altitude and age.
+    static const struct {
+        int32_t alt;
+        uint32_t age;
+        const char *row;
+    } R5[] = {
+        {12345, 3, "12345 m       3 s ago"},
+        {0, 0, "0 m           0 s ago"},
+        {-123, 99, "-123 m       99 s ago"},
+        {35000, 100, "35000 m     1 min ago"},
+        {99999, 5999, "99999 m    99 min ago"},
+        {100000, 6000, ">99999 m      1 h ago"},
+        {-9999, 7199, "-9999 m       1 h ago"},
+        {-10000, 7200, "<-9999 m      2 h ago"},
+        {INT32_MIN, 36000, "             10 h ago"},
+        {INT32_MIN + 1, 3599999, "<-9999 m    999 h ago"},
+        {INT32_MAX, 3600000, ">99999 m   >999 h ago"},
+        {2000000000, UINT32_MAX, ">99999 m   >999 h ago"},
+        {-2000000000, UINT32_MAX, "<-9999 m   >999 h ago"},
+    };
+    for (size_t i = 0; i < sizeof(R5) / sizeof(R5[0]); ++i) {
+        m = b;
+        m.trk_alt_m = R5[i].alt;
+        m.trk_age_s = R5[i].age;
+        CHECK(tracker_row(&m, 5, R5[i].row, false));
+    }
+    m = b; // nothing heard: no row 5, whatever the fields hold
+    m.trk_sonde = false;
+    CHECK(tracker_row(&m, 4, "no sonde heard yet", false) && row_is(&U, 5, ""));
+    CHECK(row_is(&U, 3, "1234 frames  load 35%"));
+    // Row 6: the upload.
+    static const struct {
+        uint8_t st;
+        uint32_t sent;
+        uint16_t wait;
+        const char *row;
+    } R6[] = {
+        {UI_UP_NONE, 120, 2, ""},
+        {UI_UP_OFF, 120, 2, "upload off"},
+        {UI_UP_NO_CALLSIGN, 120, 2, "upload: no callsign"},
+        {UI_UP_NO_CLOCK, 120, 2, "upload: no clock"},
+        {UI_UP_NO_UPLINK, 120, 2, "upload: no uplink"},
+        {UI_UP_WAITING, 120, 2, "upload: error, retry"},
+        {UI_UP_BLOCKED, 120, 2, "upload: not in build"},
+        {UI_UP_READY, 0, 0, "uploaded 0     wait 0"},
+        {UI_UP_READY, 9999, 99, "uploaded 9999 wait 99"},
+        {UI_UP_READY, 10000, 99, "uploaded 10k  wait 99"},
+        {UI_UP_READY, 999999, 7, "uploaded 999k  wait 7"},
+        {UI_UP_READY, 1000000, 7, "uploaded 1M    wait 7"},
+        {UI_UP_READY, UINT32_MAX, 99, "uploaded 4G   wait 99"},
+        {UI_UP_READY, 120, 100, "sent 120     wait 100"},
+        {UI_UP_READY, 123456, 256, "sent 123k    wait 256"}, // the queue's size
+        {UI_UP_READY, UINT32_MAX, 65535, "sent 4G    wait 65535"},
+        {UI_UP_READY, 999999999, 65535, "sent 999M  wait 65535"},
+        {200, 120, 2, ""}, // not a state: as none
+    };
+    for (size_t i = 0; i < sizeof(R6) / sizeof(R6[0]); ++i) {
+        m = b;
+        m.up_state = R6[i].st;
+        m.up_sent = R6[i].sent;
+        m.up_wait = R6[i].wait;
+        CHECK(tracker_row(&m, 6, R6[i].row, false));
+    }
+    // Row 7: the GPS, or on a board without one the clock.
+    static const struct {
+        uint8_t gps, sats, clk;
+        const char *row;
+    } R7[] = {
+        {UI_GPS_OFF, 7, UI_CLK_SERVER, "GPS off"},
+        {UI_GPS_NO_MODULE, 0, UI_CLK_NONE, "GPS: no module"},
+        {UI_GPS_SEARCH, 3, UI_CLK_HAND, "GPS searching"},
+        {UI_GPS_FIX, 7, UI_CLK_GPS, "GPS fix        7 sats"},
+        {UI_GPS_FIX, 1, UI_CLK_GPS, "GPS fix         1 sat"},
+        {UI_GPS_FIX, 0, UI_CLK_GPS, "GPS fix        0 sats"},
+        {UI_GPS_FIX, 255, UI_CLK_GPS, "GPS fix      255 sats"},
+        {UI_GPS_NONE, 7, UI_CLK_NONE, "clock not set"},
+        {UI_GPS_NONE, 7, UI_CLK_SERVER, "clock: time server"},
+        {UI_GPS_NONE, 7, UI_CLK_GPS, "clock: GPS"},
+        {UI_GPS_NONE, 7, UI_CLK_HAND, "clock: set by hand"},
+        {UI_GPS_NONE, 7, 200, "clock not set"},
+        {200, 7, UI_CLK_SERVER, "clock: time server"}, // not a state: as no GPS
+    };
+    for (size_t i = 0; i < sizeof(R7) / sizeof(R7[0]); ++i) {
+        m = b;
+        m.gps_state = R7[i].gps;
+        m.gps_sats = R7[i].sats;
+        m.clock_src = R7[i].clk;
+        CHECK(tracker_row(&m, 7, R7[i].row, false));
+    }
+    // The header is the common one: a client streaming, a restart pending.
+    m = b;
+    m.client = true;
+    m.client_link = UI_LINK_USB;
+    m.usb_mode = USB_MODE_SERIAL;
+    CHECK(tracker_row(&m, 0, "TRACKER    WU>R   79%", false));
+    printf("ok   tracker_rows\n");
+}
+
 static void test_recovery_everywhere(void)
 {
     // I3 as a scenario: from every kind of state that takes input, VLONG then
     // LONG emits exactly RECOVER_LINKS.
     static const struct {
-        int model; // 0 default, 1 saved USB serial, 2 AP down
+        int model; // 0 default, 1 saved USB serial, 2 AP down, 3 decoding on the node
         const char *path, *state;
     } T[] = {
         {0, "", "page:home"},           {0, "s", "page:wifi"},
@@ -1148,6 +1470,8 @@ static void test_recovery_everywhere(void)
         {0, "vs", "recovery"},          {0, "slsslsl", "toast:channel"},
         {1, "slsl", "note:cant_wifi_off"}, {2, "slsssl", "note:wifi_is_off"},
         {2, "ssllsl", "note:cant_use_serial"},
+        {3, "ssssss", "page:tracker"},  {3, "sssssss", "page:home"},
+        {3, "ssssssl", "off"},          {3, "sssssl", "menu:node"},
     };
     for (size_t i = 0; i < sizeof(T) / sizeof(T[0]); ++i) {
         ui_model_t m = fx_base();
@@ -1155,6 +1479,8 @@ static void test_recovery_everywhere(void)
             fx_usb_serial(&m);
         } else if (T[i].model == 2) {
             fx_ap_off(&m);
+        } else if (T[i].model == 3) {
+            fx_tracker(&m);
         }
         fx_start(&U, &m);
         ui_fx_t fx[4];
@@ -1791,19 +2117,23 @@ static ui_model_t bfs_variant(int k)
         m.listen_mode = LISTEN_SCAN;
         m.mode = "scan";
         break;
+    case 5: // decoding on the node: the carousel has TRACKER
+        fx_tracker(&m);
+        break;
     default:
         break;
     }
     return m;
 }
 
-#define N_BFS_VARIANTS 5
+#define N_BFS_VARIANTS 6
 
 static void test_search(int depth, uint32_t t0)
 {
-    // §15.5's four variants, plus listen mode scan so Rescan is searched too.
+    // §15.5's four variants, plus listen mode scan so Rescan is searched too,
+    // and decoding on the node so TRACKER (7 gestures from boot) is.
     static const char *const NAMES[N_BFS_VARIANTS] = {"default", "AP down", "usb_mode serial", "no OTG",
-                                                      "listen scan"};
+                                                      "listen scan", "tracker"};
     static node_t root;
     for (int k = 0; k < N_BFS_VARIANTS; ++k) {
         memset(&ST, 0, sizeof(ST));
@@ -1856,7 +2186,8 @@ static uint32_t monkey_rand32(void)
 }
 
 typedef struct {
-    long timelines, with_effect, pocket, pocket_effect, mixed_risky, pocket_risky, scan;
+    long timelines, with_effect, pocket, pocket_effect, mixed_risky, pocket_risky, scan, tracker;
+    long on_tracker; // timelines that showed the TRACKER page
     long kinds[16];
     long presses, events[8];
     long i7; // releases that came after the state their press began in
@@ -1933,6 +2264,10 @@ static void monkey_one(uint64_t seed, monkey_t *mk)
         n.dev.mode = "scan";
         ++mk->scan;
     }
+    if ((seed >> 5) & 1) { // ... and with the TRACKER page
+        fx_tracker(&n.dev);
+        ++mk->tracker;
+    }
     monkey_rng.s = seed ^ 0xabcdef;
     ui_init(&n.u, monkey_rand32, 0);
     ui_btn_t b;
@@ -1940,7 +2275,7 @@ static void monkey_one(uint64_t seed, monkey_t *mk)
     n.now = 0;
     uint32_t press_at = 1500 + gap_len(&r), press_end = press_at + press_len(&r, pocket);
     uint32_t next_model = 0, next_link = 20000 + (uint32_t)(rngu(&r) * 120000);
-    bool any_effect = false, bad_pocket = false, any_risky = false;
+    bool any_effect = false, bad_pocket = false, any_risky = false, saw_tracker = false;
     const uint32_t end = 600000, idle_end = end + 90000;
     uint64_t last_sig = ~0ull;
     mark_t at_down;
@@ -2029,6 +2364,7 @@ static void monkey_one(uint64_t seed, monkey_t *mk)
         const uint64_t sg = state_sig(&n.u);
         if (sg != last_sig) {
             last_sig = sg;
+            saw_tracker |= n.u.st == UI_ST_PAGE && n.u.page == UI_PG_TRACKER;
             const int before = failures;
             check_i3_i4(&n);
             if (failures > before) {
@@ -2067,6 +2403,7 @@ static void monkey_one(uint64_t seed, monkey_t *mk)
     mk->pocket_effect += pocket && any_effect;
     mk->mixed_risky += !pocket && any_risky;
     mk->pocket_risky += pocket && any_risky;
+    mk->on_tracker += saw_tracker;
 }
 
 static void test_monkey(long count)
@@ -2079,8 +2416,11 @@ static void test_monkey(long count)
         monkey_one((uint64_t)i + 1, &mk);
     }
     const long mixed = mk.timelines - mk.pocket;
-    printf("%s monkey: %ld timelines x 10 min (%ld pocket: every press >= 800 ms; %ld listen scan), %ld presses\n",
-           failures > before ? "FAIL" : "ok  ", mk.timelines, mk.pocket, mk.scan, mk.presses);
+    printf("%s monkey: %ld timelines x 10 min (%ld pocket: every press >= 800 ms; %ld listen scan; %ld with "
+           "TRACKER, shown on %ld), %ld presses\n",
+           failures > before ? "FAIL" : "ok  ", mk.timelines, mk.pocket, mk.scan, mk.tracker, mk.on_tracker,
+           mk.presses);
+    CHECK(count < 100 || mk.on_tracker > 0);
     printf("     I3 checked from %ld states, I4 from %ld (every state change on every timeline)\n", ST.i3, ST.i4);
     printf("     I7: %ld releases came after the state their press began in, none acted\n", mk.i7);
     printf("     any non-screen effect: %.1f%% of mixed, %.1f%% of pocket timelines (Recovery's links-on "
@@ -2116,6 +2456,8 @@ static void scenarios(void)
     test_boot_splash();
     test_home_row4();
     test_rescan();
+    test_tracker();
+    test_tracker_rows();
     test_recovery_everywhere();
     test_press_outlives_note();
     test_press_from_locked();

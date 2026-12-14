@@ -324,6 +324,70 @@ static void test_iqconv(void)
     free(in);
 }
 
+// LR2021 with its LO 10 kHz below the client's centre: a carrier at the
+// centre arrives at +10 kHz with the chip's DC at 0. After the -10 kHz shift
+// the carrier must sit still at DC, and the removed DC must not reappear at
+// -10 kHz (|out| would ripple), across odd output windows and a rate update.
+static void test_iqconv_shift(void)
+{
+    const double in_rate = 249985.7, out_rate = 250000;
+    fox_iqconv_t c;
+    fox_iqconv_init(&c, in_rate, out_rate, 1.0f / 64.f, 1e-3f);
+    fox_iqconv_set_shift(&c, -10000.f);
+    enum { N = 250000 };
+    int16_t *in = malloc(sizeof(int16_t) * 2 * N);
+    for (int n = 0; n < N; ++n) {
+        double ph = 2 * M_PI * 10000.0 * n / in_rate + 0.3;
+        in[2 * n] = (int16_t)(500 + 6000 * cos(ph));
+        in[2 * n + 1] = (int16_t)(-300 + 6000 * sin(ph));
+    }
+    static uint8_t out[2 * 260000];
+    size_t got = 0;
+    for (int off = 0; off < N;) {
+        if (off >= N / 2 && off < N / 2 + 1000) {
+            fox_iqconv_set_rates(&c, in_rate, out_rate); // as the engine does on a rate update
+        }
+        size_t m = N - off < 1000 ? (size_t)(N - off) : 1000;
+        size_t used = 0;
+        size_t room = 333;
+        if (room > 260000 - got) room = 260000 - got;
+        got += fox_iqconv_cs16(&c, in + 2 * off, m, out + 2 * got, room, &used);
+        off += (int)used;
+    }
+    CHECK_NEAR((double)got, out_rate * N / in_rate, 3);
+    CHECK_NEAR(mean_freq(out, 20000, got - 10, out_rate), 0, 2);
+    double sum = 0, sum2 = 0;
+    size_t cnt = 0;
+    int jumps = 0;
+    for (size_t n = 20000; n < got; ++n) {
+        double i = out[2 * n] - 128.0, q = out[2 * n + 1] - 128.0;
+        double a = sqrt(i * i + q * q);
+        sum += a;
+        sum2 += a * a;
+        ++cnt;
+        if (n + 1 < got && fabs(mean_freq(out, n - 1, n + 1, out_rate)) > 2500) ++jumps;
+    }
+    // A carrier held still at DC quantizes to the same cu8 pair every sample,
+    // so the variance can round to just below zero.
+    double mean = sum / cnt, var = sum2 / cnt - mean * mean, sd = var > 0 ? sqrt(var) : 0;
+    CHECK_NEAR(mean, 6000.0 / 64.0, 1.5); // 93.75 LSB
+    if (sd >= 1.0) fprintf(stderr, "  shift: mean %.2f sd %.2f LSB\n", mean, sd);
+    CHECK(sd < 1.0);                      // DC left in would ripple by ~9 LSB
+    CHECK(jumps == 0);
+    CHECK(c.clipped == 0);
+    // Shift off again: the tone is back at +10 kHz.
+    fox_iqconv_set_shift(&c, 0.f);
+    got = 0;
+    for (int off = 0; off < N / 2;) {
+        size_t used = 0;
+        got += fox_iqconv_cs16(&c, in + 2 * off, (size_t)(N / 2 - off), out + 2 * got, 130000 - got, &used);
+        off += (int)used;
+        if (!used) break;
+    }
+    CHECK_NEAR(mean_freq(out, 10, got - 10, out_rate), 10000.0, 5);
+    free(in);
+}
+
 // --------------------------------------------------------------- iqpass
 
 static uint32_t lcg_state = 12345u;
@@ -425,6 +489,7 @@ int main(void)
         {"afc_converges", test_afc_converges},
         {"snr_amplitude", test_snr_amplitude},
         {"iqconv", test_iqconv},
+        {"iqconv_shift", test_iqconv_shift},
         {"iqpass", test_iqpass},
     };
     for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); ++i) {

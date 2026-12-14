@@ -54,6 +54,16 @@ menu "SDR-FOX node"
             web UI can switch the port back to serial or reboot into download
             mode for flashing.
 
+    config FOXNODE_UPLINK
+        bool "Wi-Fi client uplink (the node joins another network for internet)"
+        depends on IDF_TARGET_ESP32S3
+        default y
+        help
+            Lets the node join a Wi-Fi network beside running its own access
+            point, for the SondeHub uploader and the clock (SNTP). Only on
+            the ESP32-S3 boards: the classic ESP32 ones have neither the RAM
+            nor an IQ front end to decode with.
+
     config FOXNODE_UI
         bool "On-device UI (button + OLED) on boards that have them"
         default y

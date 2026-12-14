@@ -4,7 +4,7 @@
 // I/Q route (ROM 1.24), streamed as native IQ (FE_KIND_IQ).
 //
 //   reader task (core 1, above the engine) -- woken every 300 us by an
-//   esp_timer -- drains the 1 KB FIFO into a 64 KB ring; the engine pulls
+//   esp_timer -- drains the 1 KB FIFO into a 16 KB ring; the engine pulls
 //   pairs out of the ring in read_iq(). The FIFO lasts ~1 ms at 250 kS/s,
 //   less than a FreeRTOS tick, hence the timer rather than vTaskDelay.
 //
@@ -24,6 +24,7 @@
 #include "esp_rom_sys.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "frontend.h"
@@ -37,9 +38,21 @@ static const char *TAG = "fe_lr2021";
 
 #define SPI_HZ (16 * 1000 * 1000) // datasheet maximum; W12-verified at 250 kS/s
 #define WAKE_US 600         // periodic: ~600 B per wake at 1 MB/s, ~400 B of headroom
-#define RING_PAIRS 8192u          // 32 KB, ~33 ms at 250 kS/s
+#define RING_PAIRS 4096u          // 16 KB, ~16 ms at 250 kS/s; the most seen waiting is about 570 pairs
 #define READ_PAIRS 1024u
 #define NOMINAL_RATE 250000.0     // 4 x LoRa BW 62.5 kHz
+
+// The LO sits this far from the client's centre (frontend_t.lo_offset_hz).
+// The receiver also hears a strong signal's 3rd harmonic through the 3rd LO
+// harmonic: an inverted copy with 3x the deviation at -3x its offset from the
+// LO. Tuned onto a 400 MHz RS41, both copies landed on the centre and neither
+// decoded (docs/VALIDATION.md). With the LO 10 kHz below, the copy lands
+// 40 kHz below the sonde, on the side away from the SPI spur at 400.02 MHz,
+// and the LO's DC 10 kHz below. Past ~15 kHz the sonde nears the edge of the
+// LoRa BW 62.5 channel filter and decoding suffers.
+#ifndef LR_LO_OFFSET_HZ
+#define LR_LO_OFFSET_HZ (-10000)
+#endif
 
 // ------------------------------------------------------------------- HAL
 
@@ -122,6 +135,7 @@ static int16_t *s_ring;           // RING_PAIRS interleaved pairs
 static volatile uint32_t s_head;  // written by the reader
 static volatile uint32_t s_tail;  // written by the engine
 static uint32_t s_ring_drops;
+static uint32_t s_ring_peak;      // most pairs waiting in the ring since the last statistics line
 
 static volatile uint32_t s_want_freq = 403000000u;
 static volatile bool s_restart;
@@ -184,6 +198,8 @@ static const char *err_name(int e)
     case LR20XX_ERR_NO_CHIP: return "no chip (status 00/FF)";
     case LR20XX_ERR_VERSION: return "ROM is not 1.24 (raw route unverified)";
     case LR20XX_ERR_PATCHED: return "a Semtech PRAM patch is active";
+    case LR20XX_ERR_ARG: return "bad argument";
+    case LR20XX_ERR_XOSC: return "TCXO did not start";
     default: return "error";
     }
 }
@@ -273,6 +289,9 @@ static void push_ring(const int16_t *pairs, size_t n)
     uint32_t head = s_head;
     const uint32_t tail = __atomic_load_n(&s_tail, __ATOMIC_ACQUIRE);
     const uint32_t free_pairs = RING_PAIRS - (head - tail);
+    if (head - tail + (uint32_t)n > s_ring_peak) {
+        s_ring_peak = head - tail + (uint32_t)n;
+    }
     if (n > free_pairs) {
         s_ring_drops += (uint32_t)(n - free_pairs);
         n = free_pairs;
@@ -300,11 +319,11 @@ static void stats_task(void *arg)
         const uint64_t busy = s_reader_busy_us, out = st.samples_out;
         const uint32_t drops = s_ring_drops;
         ESP_LOGI(TAG, "rate %.1f S/s, %llu pairs this session, sessions %lu, losses %lu, errors %lu, "
-                      "ring drops %.0f/s, peak FIFO %u B, level %.1f dBFS (100 ms min %.1f / max %.1f), step %u | "
+                      "ring drops %.0f/s, ring peak %lu of %u pairs, peak FIFO %u B, level %.1f dBFS (100 ms min %.1f / max %.1f), step %u | "
                       "reader busy %.1f%%, engine load %.1f%%, engine out %.0f S/s, iq scale %.3f, %.3f MHz",
                  s_rate, (unsigned long long)s_sess_pairs, (unsigned long)s_sessions,
                  (unsigned long)s_losses, (unsigned long)(s_errors + s_stalls), (drops - drops0) / 10.0,
-                 s_rd.peak_level, s_level_dbfs, s_min_dbfs, s_peak_dbfs, s_gain_step, (busy - busy0) / 1e5,
+                 (unsigned long)s_ring_peak, RING_PAIRS, s_rd.peak_level, s_level_dbfs, s_min_dbfs, s_peak_dbfs, s_gain_step, (busy - busy0) / 1e5,
                  st.cpu_load * 100, (out - out0) / 10.0, st.iq_scale, s_want_freq / 1e6);
         ESP_LOGI(TAG, "heap: internal free %u (min %u), PSRAM free %u; blocks queued %lu, dropped %lu",
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
@@ -312,6 +331,7 @@ static void stats_task(void *arg)
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned long)st.blocks_queued,
                  (unsigned long)st.blocks_dropped);
         s_peak_dbfs = -120.f;
+        s_ring_peak = 0;
         s_min_dbfs = 0.f;
         busy0 = busy;
         out0 = out;
@@ -517,6 +537,18 @@ static esp_err_t fe_init(void)
     if (e != ESP_OK) {
         return e;
     }
+#ifdef LR_SPI_DRIVE
+    // Softer SPI edges: the 16 MHz SCK's harmonics land in band (26 x 16 MHz
+    // = 416.02 MHz, 25 x = 400.02 MHz).
+    gpio_set_drive_capability(LR_PIN_SCK, LR_SPI_DRIVE);
+    gpio_set_drive_capability(LR_PIN_MOSI, LR_SPI_DRIVE);
+    gpio_set_drive_capability(LR_PIN_NSS, LR_SPI_DRIVE);
+    {
+        gpio_drive_cap_t c = GPIO_DRIVE_CAP_DEFAULT;
+        gpio_get_drive_capability(LR_PIN_SCK, &c);
+        ESP_LOGI(TAG, "SPI drive capability %d", (int)c);
+    }
+#endif
 
     lr20xx_hal_t hal = {.ctx = NULL, .xfer = hal_xfer, .wait_busy = hal_wait_busy,
                         .set_reset = hal_reset, .delay_us = hal_delay};
@@ -532,11 +564,22 @@ static esp_err_t fe_init(void)
     s_gain_step = cfg.lr_gain_step <= 13 ? cfg.lr_gain_step : 12;
 
     // First session synchronously, so init reports a missing or unsupported chip.
+    // A chip that answers but fails a set-up step gets a few more tries: the
+    // front-end calibration (CalibFE) failed now and then at boot with a
+    // strong transmitter beside the antenna (an RS41 on the bench at -5 dBFS,
+    // chip errors 0x4000), and worked on the next attempt. Every attempt
+    // starts from a chip reset.
     xSemaphoreTake(s_bus, portMAX_DELAY);
     int err = start_session(s_want_freq);
+    for (int attempt = 0; attempt < 4 && err && err != LR20XX_ERR_VERSION && err != LR20XX_ERR_PATCHED; ++attempt) {
+        vTaskDelay(pdMS_TO_TICKS(200));
+        err = start_session(s_want_freq);
+    }
     xSemaphoreGive(s_bus);
     if (err) {
+        // A chip that answered but whose TCXO never started is not a missing chip.
         return err == LR20XX_ERR_VERSION || err == LR20XX_ERR_PATCHED ? ESP_ERR_NOT_SUPPORTED
+             : err == LR20XX_ERR_XOSC                                ? ESP_ERR_INVALID_STATE
                                                                      : ESP_ERR_NOT_FOUND;
     }
     ESP_LOGI(TAG, "LR2021 ROM %u.%u on %s: raw CS16 route up, ~%.0f S/s, gain step %u",
@@ -545,7 +588,12 @@ static esp_err_t fe_init(void)
     // tasks; let the reader start a fresh one.
     s_running = true;
     s_restart = true;
-    xTaskCreatePinnedToCore(stats_task, "lr2021_stats", 3072, NULL, 2, NULL, 0);
+    // The statistics line's task: a stack from PSRAM where there is some
+    // (it only reads counters and logs).
+    xTaskCreatePinnedToCoreWithCaps(stats_task, "lr2021_stats", 4096, NULL, 2, NULL, 0,
+                                    (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) > 64 * 1024 ? MALLOC_CAP_SPIRAM
+                                                                                            : MALLOC_CAP_INTERNAL) |
+                                        MALLOC_CAP_8BIT);
 
     if (xTaskCreatePinnedToCore(reader_task, "lr2021_rd", 4096, NULL, configMAX_PRIORITIES - 2,
                                 &s_task, 1) != pdPASS) {
@@ -641,6 +689,7 @@ const frontend_t fe_lr2021 = {
     .set_profile = fe_set_profile,
     .read_rssi = fe_read_rssi,
     .read_iq = fe_read_iq,
+    .lo_offset_hz = LR_LO_OFFSET_HZ,
 };
 
 #else // !BOARD_HAS_LR20XX
