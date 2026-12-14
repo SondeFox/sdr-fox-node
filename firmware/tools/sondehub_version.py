@@ -76,12 +76,20 @@ def decide(node_dir, lib_dir="", forced=""):
     return version, "release " + version
 
 
+def describe(node_dir):
+    """`git describe` of the node's tree (vX.Y.Z-N-gHASH[-dirty]), or "": what
+    the SondeHub record names a build that is not a release."""
+    rc, described = _git(node_dir, "describe", "--tags", "--dirty", "--always", "--match", "v[0-9]*")
+    return described if rc == 0 and re.fullmatch(r"[0-9A-Za-z.+-]{1,40}", described) else ""
+
+
 def write(out, node_dir, lib_dir="", forced=""):
     version, why = decide(node_dir, lib_dir, forced)
     text = (
         "// Generated at every build by tools/sondehub_version.py: do not edit.\n"
         "// %s\n"
-        '#define FOXNODE_SONDEHUB_VERSION "%s"\n' % (why, version)
+        '#define FOXNODE_SONDEHUB_VERSION "%s"\n'
+        '#define FOXNODE_BUILD_DESCRIBE "%s"\n' % (why, version, describe(node_dir))
     )
     try:
         with open(out) as f:

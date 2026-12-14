@@ -7,7 +7,7 @@ idf_component_register(
     INCLUDE_DIRS "."
     REQUIRES foxcore esp_driver_gpio esp_driver_spi esp_driver_gptimer esp_wifi esp_netif esp_event
              esp_http_server nvs_flash esp_timer lwip esp_driver_i2c esp_adc esp_app_format qrcodegen
-             esp_http_client esp-tls mbedtls esp_driver_uart)
+             esp_http_client esp-tls mbedtls esp_driver_uart spiffs)
 
 # Board selection that also works for plain CMake/idf.py builds:
 #   idf.py -DFOXNODE_BOARD=HELTEC_V2 build   (or menuconfig -> SDR-FOX node -> Board)
@@ -40,7 +40,7 @@ if(FOXNODE_LIBSONDE_APP_DIR)
     idf_component_get_property(libsonde_app_lib libsonde_app COMPONENT_LIB)
     # gnss.cpp is empty on a board without a GNSS connection (board.h), and
     # gnss_stub.c is empty where gnss.cpp is not.
-    target_sources(${COMPONENT_LIB} PRIVATE "sondehub.cpp" "gnss.cpp" "gnss_stub.c")
+    target_sources(${COMPONENT_LIB} PRIVATE "sondehub.cpp" "sondehub_record.cpp" "gnss.cpp" "gnss_stub.c")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE FOXNODE_HAVE_LIBSONDE_APP=1)
     # SondeHub's Amateur service (Horus Binary, RTTY) is in the library only
     # from late 2026 on; with an older one the node uploads radiosondes alone.

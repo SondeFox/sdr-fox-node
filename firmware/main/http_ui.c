@@ -26,6 +26,7 @@
 #include "sdkconfig.h"
 #include "settings.h"
 #include "sondehub.h"
+#include "sondehub_record.h"
 #include "tracker.h"
 #include "ui_task.h"
 #include "ui_view.h"
@@ -82,7 +83,7 @@ static const char INDEX_HTML[] =
     "button{background:var(--acc);color:#fff;border:0;margin-top:10px;font-weight:600}"
     ".row{display:flex;gap:8px}.row>*{flex:1}.row>div{display:flex;flex-direction:column;justify-content:flex-end}.ok{color:var(--ok)}.bad{color:var(--bad)}"
     ".bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}"
-    ".ban{border-color:var(--acc)}.note{color:var(--bad);font-size:13px;min-height:1em;margin-top:6px}"
+    "a{color:var(--acc)}.ban{border-color:var(--acc)}.note{color:var(--bad);font-size:13px;min-height:1em;margin-top:6px}"
     "canvas{width:100%;max-width:384px;image-rendering:pixelated;background:#000;border-radius:6px;display:block;margin:4px auto}"
     ".sd{border-top:1px solid var(--line);padding:6px 0;margin-top:6px}#trk details{margin-top:8px}#trk summary{color:var(--mut);font-size:13px;cursor:pointer}"
     "small{color:var(--mut)}</style></head><body><main>"
@@ -133,6 +134,16 @@ static const char INDEX_HTML[] =
     "<button>Apply</button><div class=note id=shn></div></form>"
     "<div class=row><button onclick=\"post('/api/sondehub','test=1').then(()=>setTimeout(utick,1500))\">Test the connection (sends nothing)</button><button onclick=\"location.href='/api/sondehub/last'\">Last upload as JSON</button><button id=shl hidden onclick=\"location.href='/api/sondehub/last?api=amateur'\">Last amateur upload as JSON</button><button id=shc hidden onclick=\"post('/api/sondehub','clock_ms='+Date.now()).then(utick)\">Set the clock from this browser (test build)</button></div>"
     "</div></section>"
+    "<section id=rcb hidden><h2>Record for SondeHub's check</h2>"
+    "<small>Keeps the telemetry entries this node would upload, one file per sonde in flash, built by the uploader exactly as for an upload (same checks, same 15 s bundles) but sent nowhere. Works with upload off. Download a sonde's file to send to SondeHub.</small>"
+    "<div id=rcm class=note></div><dl id=rcs></dl><form id=rc>"
+    "<div class=row><div><label>Record</label><select name=enabled><option value=1>On</option><option value=0>Off</option></select></div>"
+    "<div><label>Per sonde, at most (kB)</label><input name=max_kb inputmode=numeric></div>"
+    "<div><label>Write to flash every (s)</label><input name=save_s inputmode=numeric></div></div>"
+    "<button>Apply</button><div class=note id=rcn></div></form>"
+    "<div class=row><button onclick=\"post('/api/sondehub/record','save=1').then(()=>setTimeout(rtick,1500))\">Write to flash now</button>"
+    "<button onclick=\"if(confirm('Delete the whole record, every sonde?'))post('/api/sondehub/record','clear=1').then(()=>setTimeout(rtick,1500))\">Delete the record</button></div>"
+    "<dl id=rcl></dl></section>"
     "<section><h2>Receiver</h2><form id=rx>"
     "<label>Listen mode</label><select name=listen_mode><option value=0>Follow client centre</option>"
     "<option value=1>Fixed frequency</option><option value=2>Scan client span, lock strongest</option></select>"
@@ -177,7 +188,7 @@ static const char INDEX_HTML[] =
     "<button onclick=\"location.href='/api/log'\">Recent log</button></div></section>"
     "<small>rtl_tcp on port 1234 &middot; <a href=/api/status>status JSON</a> &middot; <a href=/api/tracker>tracker JSON</a> &middot; <a href=/api/sondehub>upload JSON</a></small>"
     "</main><script>"
-    "const $=s=>document.querySelector(s);let C={},W={},U=null,T=null,B=null,Bu=null,Bs=null,Td=-1,To=0,up=0;"
+    "const $=s=>document.querySelector(s);let C={},W={},U=null,T=null,B=null,Bu=null,Bs=null,Br=null,Td=-1,To=0,up=0;"
     "function dl(el,rows){el.innerHTML=rows.map(r=>'<dt>'+r[0]+'</dt><dd>'+r[1]+'</dd>').join('')}"
     "function mhz(h){return (h/1e6).toFixed(4)+' MHz'}"
     "function esc(t){return String(t).replace(/[&<>\"]/g,c=>'&#'+c.charCodeAt(0)+';')}"
@@ -280,6 +291,18 @@ static const char INDEX_HTML[] =
     "['Held back',(st.offered-st.admitted)+' of '+st.offered+' decoded'+(sk?': '+esc(sk):'')],...(h.last.error?[['Last problem','<span class=bad>'+esc(h.last.error)+'</span>']]:[]),"
     "...(h.link_test.state!='none'?[['Connection test',{running:'running...',ok:'<b class=ok>reached the server</b> in '+h.link_test.ms+' ms (certificate checked; nothing sent)',failed:'<b class=bad>failed</b> after '+h.link_test.ms+' ms: '+esc(h.link_test.error)}[h.link_test.state]]]:[]),"
     "...(h.listener?[['Station record',h.station.puts?h.station.ok+' of '+h.station.puts+' sent (HTTP '+h.station.http+')':'not sent yet']]:[])])}"
+    "async function rtick(){let r;try{r=await (await fetch('/api/sondehub/record')).json()}catch(e){return}$('#rcb').hidden=!r.built;if(!r.built)return;"
+    "if(!r.running){dl($('#rcs'),[['State','<b class=bad>not started: see the log</b>']]);return}Br=fset($('#rc'),{enabled:r.enabled?1:0,max_kb:r.max_kb,save_s:r.save_s},Br);"
+    "const st=r.stats,f=r.flash,kb=b=>(b/1024).toFixed(1)+' kB';"
+    "$('#rcm').textContent=(r.identity_placeholder?'Entries carry a stand-in software name and version ('+r.software_name+' '+r.software_version+'): this build has none agreed with SondeHub. ':'')+(r.callsign_placeholder?'No valid callsign is set: entries carry '+'N0CALL. ':'');"
+    "dl($('#rcs'),[['State',r.enabled?'<b class=ok>recording</b>':'off'],['Entries as',esc(r.software_name+' '+r.software_version)],"
+    "['Flash',f.mounted?kb(f.used)+' of '+kb(f.total)+' used'+(st.saves?' &middot; '+st.saves+' writes, last '+st.save_ms_last+' ms ('+kb(st.saved_bytes_last)+'), longest '+st.save_ms_max+' ms':''):'<span class=bad>not available'+(f.error?': '+esc(f.error):'')+'</span>'],"
+    "['Recorded',st.entries+' entries in '+st.bundles+' bundles &middot; '+st.admitted+' of '+st.offered+' frames taken'+(st.last_skip?' (last held back: '+esc(st.last_skip.replace(/_/g,' '))+')':'')+(st.write_errors?' &middot; <span class=bad>'+st.write_errors+' write errors</span>':'')]]);"
+    "dl($('#rcl'),r.sondes.map(s=>{const u='/api/sondehub/record/data?key='+encodeURIComponent(s.key);return[esc(s.key),esc(s.type)+' &middot; '+s.entries+' entries, '+kb(s.bytes)+(s.unsaved?' ('+s.unsaved+' not yet in flash)':'')+(s.full?' &middot; <b>full</b>':'')+(s.dropped?' &middot; <span class=bad>'+s.dropped+' lost</span>':'')"
+    "+(s.first?'<br><small>'+esc(s.first)+' to '+esc(s.last)+'</small>':'')+'<br><a href=\"'+u+'\" target=_blank>view</a> &middot; <a href=\"'+u+'&download=1\">download</a> &middot; <a href=# onclick=\"rdel(\\''+s.key+'\\');return false\">delete</a>']}))}"
+    "async function rdel(k){if(!confirm('Delete the record of '+k+'?'))return;await post('/api/sondehub/record','delete='+encodeURIComponent(k));setTimeout(rtick,1500)}"
+    "$('#rc').onsubmit=async e=>{e.preventDefault();const d=fdiff(e.target,Br);if(!d.toString()){$('#rcn').textContent='No changes.';return}"
+    "const j=await post('/api/sondehub/record',d);$('#rcn').textContent=j.ok?'Saved.':(j.note||'not saved');if(j.ok)Br=null;rtick()};"
     "$('#sh').onsubmit=async e=>{e.preventDefault();const d=fdiff(e.target,Bs);if(!d.toString()){$('#shn').textContent='No changes.';return}"
     "if(d.get('upload')=='1'&&!confirm('Uploads are public: decoded sonde telemetry, your callsign and any station position go to SondeHub. Switch upload on?'))return;"
     "if(d.get('amateur')=='1'&&!confirm('Amateur payloads decoded here will go to SondeHub Amateur (amateur.sondehub.org), public like the rest. For the names of Horus v1 and v2 payloads the node fetches a list from github.com. Upload them too?'))return;"
@@ -288,7 +311,7 @@ static const char INDEX_HTML[] =
     "const j=await post('/api/uplink',d);$('#uln').textContent=j.ok?'Saved.':(j.note||'not saved');if(j.ok){$('#ulp').value='';Bu=null}setTimeout(utick,1500)}"
     "$('#ul').onsubmit=e=>{e.preventDefault();const d=fdiff(e.target,Bu);if(!d.toString()){$('#uln').textContent='No changes.';return}ulsend(d)};"
     "function ulopen(){if(!confirm('Forget the saved password? The network is then joined as an open one.'))return;const d=fdiff($('#ul'),Bu);d.delete('pass');d.set('pass_clear','1');ulsend(d)}"
-    "let n=0;load();tick();ttick();utick();mirror();setInterval(()=>{if(up)return;tick();ttick();if(++n%3==0)utick();if(n%10==0&&clean())load()},1000)</script></body></html>";
+    "let n=0;load();tick();ttick();utick();rtick();mirror();setInterval(()=>{if(up)return;tick();ttick();if(++n%3==0){utick();rtick()}if(n%10==0&&clean())load()},1000)</script></body></html>";
 
 // DNS rebinding and CSRF: answer only requests addressed to the node by one
 // of its own names, and refuse cross-site POSTs. Non-browser clients send no
@@ -1242,6 +1265,101 @@ static esp_err_t h_sondehub_post(httpd_req_t *req)
     return send_json(req, NULL, "{\"ok\":true}");
 }
 
+// GET /api/sondehub/record: the record of what would be uploaded
+// (sondehub_record.h): settings, flash, counters, one line per sonde.
+static esp_err_t h_record_get(httpd_req_t *req)
+{
+    GUARD_GET(req);
+    char *buf = resp_buf(8192);
+    if (!buf) {
+        return httpd_resp_send_500(req);
+    }
+    const size_t n = sondehub_record_json(buf, 8192);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    const esp_err_t err = send_pieces(req, buf, n);
+    heap_caps_free(buf);
+    return err;
+}
+
+// POST /api/sondehub/record: enabled, max_kb, save_s (settings, saved);
+// save=1, clear=1, delete=<key> (actions). Applied in that order.
+static esp_err_t h_record_post(httpd_req_t *req)
+{
+    GUARD_POST(req);
+    static char body[256]; // httpd runs one handler at a time
+    if (req->content_len >= sizeof(body)) {
+        return send_json(req, "400 Bad Request", "{\"ok\":false,\"note\":\"request too long\"}");
+    }
+    if (read_body(req, body, sizeof(body)) < 0) {
+        return httpd_resp_send_500(req);
+    }
+    static const char *const keys[] = {"enabled", "max_kb", "save_s", "save", "clear", "delete"};
+    char v[64];
+    bool any = false;
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+        const esp_err_t found = httpd_query_key_value(body, keys[i], v, sizeof(v));
+        if (found == ESP_ERR_NOT_FOUND) {
+            continue;
+        }
+        any = true;
+        const esp_err_t err = found == ESP_OK && url_decode(v) ? sondehub_record_set(keys[i], v) : ESP_ERR_INVALID_ARG;
+        if (err == ESP_ERR_NOT_SUPPORTED) {
+            return send_json(req, "501 Not Implemented",
+                             "{\"ok\":false,\"note\":\"this firmware was built without the uploader\"}");
+        }
+        if (err == ESP_ERR_NOT_FOUND) {
+            return send_json(req, "404 Not Found", "{\"ok\":false,\"note\":\"no such sonde in the record\"}");
+        }
+        if (err != ESP_OK) {
+            char reply[96];
+            snprintf(reply, sizeof(reply), "{\"ok\":false,\"note\":\"bad value for %s\"}", keys[i]);
+            return send_json(req, err == ESP_ERR_INVALID_ARG ? "400 Bad Request" : "500 Internal Server Error", reply);
+        }
+    }
+    if (!any) {
+        return send_json(req, "400 Bad Request", "{\"ok\":false,\"note\":\"nothing to do\"}");
+    }
+    return send_json(req, NULL, "{\"ok\":true}");
+}
+
+// GET /api/sondehub/record/data?key=<sonde>: that sonde's record, a JSON
+// array of telemetry entries as they would have been uploaded (the body of a
+// PUT /sondes/telemetry, or /amateur/telemetry for an amateur payload).
+static esp_err_t h_record_data(httpd_req_t *req)
+{
+    GUARD_GET(req);
+    char q[96], key[40] = {0};
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) != ESP_OK ||
+        httpd_query_key_value(q, "key", key, sizeof(key)) != ESP_OK || !url_decode(key) || !key[0]) {
+        return send_json(req, "400 Bad Request", "{\"ok\":false,\"note\":\"needs key=<sonde>\"}");
+    }
+    char *buf = NULL;
+    size_t len = 0;
+    const esp_err_t err = sondehub_record_export(key, &buf, &len);
+    if (err == ESP_ERR_NOT_FOUND) {
+        return send_json(req, "404 Not Found", "{\"ok\":false,\"note\":\"no such sonde in the record\"}");
+    }
+    if (err != ESP_OK) {
+        heap_caps_free(buf);
+        char reply[96];
+        snprintf(reply, sizeof(reply), "{\"ok\":false,\"note\":\"not read: %s\"}", esp_err_to_name(err));
+        return send_json(req, err == ESP_ERR_NOT_SUPPORTED ? "501 Not Implemented" : "503 Service Unavailable",
+                         reply);
+    }
+    char disp[96];
+    // The key is letters, digits, '-' and '_' only (sondehub_record.cpp).
+    snprintf(disp, sizeof(disp), "attachment; filename=\"sondehub-%.40s.json\"", key);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    if (httpd_query_key_value(q, "download", key, sizeof(key)) == ESP_OK && key[0] == '1') {
+        httpd_resp_set_hdr(req, "Content-Disposition", disp);
+    }
+    const esp_err_t e = send_pieces(req, buf, len);
+    heap_caps_free(buf);
+    return e;
+}
+
 // POST /api/sondehub/vectors, in builds for a stand-in server only: one of
 // SondeFox's golden vector files (uncompressed) as the body, checked against
 // this build of the uploader on the node itself.
@@ -1461,6 +1579,9 @@ esp_err_t http_ui_start(void)
         {.uri = "/api/sondehub", .method = HTTP_POST, .handler = h_sondehub_post},
         {.uri = "/api/sondehub/last", .method = HTTP_GET, .handler = h_sondehub_last},
         {.uri = "/api/sondehub/vectors", .method = HTTP_POST, .handler = h_sondehub_vectors},
+        {.uri = "/api/sondehub/record", .method = HTTP_GET, .handler = h_record_get},
+        {.uri = "/api/sondehub/record", .method = HTTP_POST, .handler = h_record_post},
+        {.uri = "/api/sondehub/record/data", .method = HTTP_GET, .handler = h_record_data},
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); ++i) {
         const esp_err_t e = httpd_register_uri_handler(h, &uris[i]);

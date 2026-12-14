@@ -80,8 +80,9 @@ stay.
 
 The image no longer fits the 1.5 MB app partition of ESP-IDF's
 "single app (large)" table, so the firmware now has its own
-[`partitions.csv`](../firmware/partitions.csv) with a 3 MB app. NVS has not
-moved: a node keeps its settings when the partition table (at 0x8000) and
+[`partitions.csv`](../firmware/partitions.csv) with a 3 MB app. The ESP32-S3
+boards use [`partitions-s3.csv`](../firmware/partitions-s3.csv), which is the
+same with a larger partition for the record. NVS has not moved: a node keeps its settings when the partition table (at 0x8000) and
 the app (at 0x10000) are written. A merged image written from 0x0 erases
 the settings, as it always did.
 
@@ -145,6 +146,94 @@ Nothing is uploaded:
   the library refuses them (`synthetic_frame`), and the decoder is reset
   after a replay so live frames do not start from the recording's state;
 - while an rtl_tcp client has the radio (the tracker decodes nothing then).
+
+## Recording entries for SondeHub's check
+
+SondeHub checks a new uploader's output before it admits it, and asks for
+at least 30 minutes of the JSON it would send, per sonde type. The node can
+keep that JSON: "Record for SondeHub's check" on the page, or
+`GET`/`POST /api/sondehub/record`.
+
+What is recorded is what an upload would send, built the same way. A second
+copy of the library's upload queue gets every decoded frame, as if `upload`
+were on. Amateur payloads go to it too, as if `amateur` were on. It is
+flushed on the same 15 s cadence, so the library's gate, duplicate filter,
+send-time checks and DFM grouping decide what is in a bundle, and
+`write_batch` writes it. Each bundle is then split into its entries, and
+every entry goes to its sonde's record, keyed by `serial` (by
+`payload_callsign` for an amateur payload). Nothing is sent. Recording works
+with upload off, without an uplink, and in a build that may not upload.
+What it needs:
+
+- **The time.** Without a clock the gate holds every frame back
+  (`no_receive_time`), as for an upload.
+- **A callsign.** Without a valid one, entries carry `N0CALL`, and the
+  status says so (`callsign_placeholder`).
+- **A software name and version.** A build without an agreed name (every
+  build so far) writes `SondeFox-Node` and the tree's `git describe`
+  (`0.1.0-10-gc5a8423-dirty`), and the status says so
+  (`identity_placeholder`). Hand SondeHub a record made by a build with the
+  name agreed with them, or tell them the name is a stand-in.
+
+Like an upload, the record holds the station's position (`uploader_position`)
+when one is set, and the sonde's own positions. Treat a downloaded file as
+being as public as an upload would be.
+
+**Storage.** Entries are staged in PSRAM and written to the `sondelog`
+partition (SPIFFS, made at the first start after the partition table is
+written). Each sonde gets one file of JSON lines, `<serial>.ndj`. The
+partition is 4 MB on the ESP32-S3 boards (`partitions-s3.csv`) and 960 KB on
+the 4 MB ESP32 boards (`partitions.csv`). An RS41 entry is about 500 bytes,
+so 30 minutes of one RS41 is about 0.9 MB. A record stops growing at
+`max_kb`, or when the partition is 90% full. Entries staged and not yet
+written are lost if the power goes.
+
+**Flash writes cost radio.** While the flash is written, both cores stop
+running code from flash, and the LR2021's FIFO can overflow. Measured on the
+W16 on 2026-12-14 (250 kS/s, a strong RS41 on the bench, `save_s` 60):
+
+- a write of 0.5-25 KB took 50-310 ms;
+- nearly every write overflowed the FIFO about once, small writes too, so
+  the cost is per write, not per byte;
+- about one write in three also lost 1-3 sonde frames;
+- the first start after a new partition table formats the partition: 5.4 s
+  for 4 MB, with 87 overflows, once.
+
+So the stages are written in batches, and the default interval is long:
+
+- every `save_s` seconds;
+- when a stage reaches 128 KB;
+- when a sonde has not been heard for 30 s (after a flight, or when it went
+  out of range);
+- on request (`save=1`);
+- when recording is switched off.
+
+A longer `save_s` means fewer writes, and so fewer lost frames, but more
+to lose if the power goes. A stage holds 160 KB, about five minutes of one
+RS41, and is written out at 128 KB whatever `save_s` says.
+
+| field | meaning | default |
+|---|---|---|
+| `enabled` | record (saved; survives a restart) | 0 |
+| `max_kb` | a sonde's record stops at this size (8-16384) | 1536 |
+| `save_s` | write the stages to flash this often (5-3600 s) | 300 |
+| `save=1` | write the stages now | |
+| `delete=<serial>` | delete one sonde's record | |
+| `clear=1` | delete the whole record | |
+
+`GET /api/sondehub/record` returns the settings, the identity used, the
+partition's size and use, counters (frames offered and taken, bundles,
+entries, flash writes and their duration, write errors), and one line per
+sonde: entries, bytes, how many are not yet in flash, the first and last
+`datetime`, and whether the record is full or lost entries.
+`GET /api/sondehub/record/data?key=<serial>` returns a sonde's record as a
+JSON array, the form of a `PUT /sondes/telemetry` body (`/amateur/telemetry`
+for an amateur payload). Add `&download=1` to get it as a file,
+`sondehub-<serial>.json`.
+
+An RS41's `datetime` is GPS time, about 18 s ahead of UTC. libsonde sends it
+unconverted because SondeHub's validation notes ask for that, so in the
+record `datetime` runs about 16 s ahead of `time_received`.
 
 ## Amateur payloads: the second service
 
@@ -249,8 +338,8 @@ on purpose, and should not until the rest is settled:
    and version, per sonde type, after checking its output, and blocks new
    names by default. They ask to be contacted by a person, and to be given at
    least 30 minutes of the JSON a new uploader would send for each sonde
-   type: `GET /api/sondehub/last`, or a test build's stand-in server log,
-   provides that JSON. SondeFox's own rule for its P4 firmware is a name
+   type: the record (above, "Recording entries for SondeHub's check")
+   provides that JSON, one file per sonde. SondeFox's own rule for its P4 firmware is a name
    agreed in writing before any public upload.
 2. **Build a release**: the node's tree at a release tag, clean, with clean
    libsonde and libsonde_app checkouts (one checkout holding both, or one

@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "sondehub.h"
+#include "sondehub_record.h"
 
 bool sondehub_built(void) { return false; }
 bool sondehub_running(void) { return false; }
@@ -50,3 +51,21 @@ esp_err_t sondehub_selftest(char *tsv, size_t len, char *report, size_t cap)
 }
 esp_err_t sondehub_link_test(void) { return ESP_ERR_NOT_SUPPORTED; }
 void sondehub_status(sondehub_status_t *out) { memset(out, 0, sizeof(*out)); }
+
+size_t sondehub_record_json(char *out, size_t cap)
+{
+    return cap ? (size_t)snprintf(out, cap, "{\"built\":false}") : 0;
+}
+esp_err_t sondehub_record_set(const char *key, const char *value)
+{
+    (void)key;
+    (void)value;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+esp_err_t sondehub_record_export(const char *key, char **out, size_t *len)
+{
+    (void)key;
+    *out = NULL;
+    *len = 0;
+    return ESP_ERR_NOT_SUPPORTED;
+}

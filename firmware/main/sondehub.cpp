@@ -48,6 +48,7 @@
 #include "sonde_app/sondehub.h"
 #include "sonde_app/sondehub_http.h"
 #include "sonde_app/sondehub_queue.h"
+#include "sondehub_record.h"
 #include "sondehub_version.h" // generated at every build
 
 extern "C" {
@@ -953,6 +954,9 @@ void upload_task(void *arg)
                 sh::set_amateur_fields(&f, tf.payload_callsign, tf.payload_id, tf.baud_rate, tf.raw_hex);
             }
 #endif
+            // The record takes every frame, amateur payloads too, as if
+            // upload were on (sondehub_record.h).
+            foxnode_record::offer(st, f, now_ms);
             ++sn.offered;
             if (f.synthetic) {
                 ++sn.replayed;
@@ -1018,6 +1022,11 @@ void upload_task(void *arg)
             next_flush = 0; // the cadence starts over when it can run again
         }
 
+        {
+            sh::ReceiverFix rfix;
+            const bool rpos = now_ms > 0 && own_fix(cfg, now_ms, &rfix);
+            foxnode_record::tick(st, rpos ? &rfix : nullptr, now_ms);
+        }
         sn.up = s_queue->status();
         sn.pending = s_queue->pending_count();
         sn.inflight = s_queue->inflight_count();
@@ -1212,6 +1221,26 @@ extern "C" esp_err_t sondehub_start(void)
     if (xTaskCreatePinnedToCoreWithCaps(upload_task, "sondehub", kStack, nullptr, 2, &s_task, core,
                                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
         return ESP_ERR_NO_MEM;
+    }
+    // The record of what would be uploaded: it needs a name and a version to
+    // put in its entries even where this build has none to upload with, and
+    // says so when it uses stand-ins.
+    {
+        sh::Identity rid = s_id;
+        bool placeholder = false;
+        if (!rid.software_name[0]) {
+            sh::set_text(rid.software_name, "SondeFox-Node");
+            placeholder = true;
+        }
+        if (!rid.software_version[0]) {
+            // Not a release: the tree it was built from ("0.1.0-10-gc5a8423").
+            const char *v = FOXNODE_BUILD_DESCRIBE[0] ? FOXNODE_BUILD_DESCRIBE : esp_app_get_description()->version;
+            sh::set_text(rid.software_version, v[0] == 'v' ? v + 1 : v);
+            placeholder = true;
+        }
+        if (foxnode_record::init(rid, placeholder, qc, core) != ESP_OK) {
+            ESP_LOGE(TAG, "the SondeHub record is not available");
+        }
     }
     tracker_set_frame_sink(on_frame, nullptr);
     ESP_LOGI(TAG, "%s %s -> %s%s, upload %s, callsign \"%s\"", s_id.software_name, s_id.software_version, s_base,
