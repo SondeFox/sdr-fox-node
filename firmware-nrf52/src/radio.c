@@ -559,6 +559,18 @@ void radio_stop(void)
     flush_frames();
 }
 
+void radio_power_off(void)
+{
+    radio_stop();
+    NVIC_DisableIRQ(SPIM3_IRQn);
+    NRF_SPIM3->ENABLE = 0;
+    static const uint32_t pins[] = {LR_PIN_SCK, LR_PIN_MOSI, LR_PIN_MISO, LR_PIN_NSS,
+                                    LR_PIN_NRESET, LR_PIN_BUSY, LR_PIN_IRQ};
+    for (size_t i = 0; i < sizeof(pins) / sizeof(pins[0]); ++i) {
+        gpio_off(pins[i]);
+    }
+}
+
 // ------------------------------------------------------------- diagnostic
 
 typedef struct {

@@ -46,6 +46,7 @@ What has been checked, how, and what has not.
 | X1 network side on a desktop | `make -C firmware-nrf52/host_test test`: the firmware's DHCP, HTTP, rtl_tcp, IQ engine, settings store and log on real lwIP, AddressSanitizer + UBSan (section below) | pass |
 | **LR2021 raw IQ on the Seeed MeshTracker X1** | nRF52840, ROM 1.24, TCXO, over USB from macOS (section below) | **60 s rtl_tcp at 250 kS/s, 0 FIFO losses, 0 stalls**; retuning exact, not mirrored |
 | X1 GPS module and spurs | spur sweeps and on/off A/B over rtl_tcp (section below) | the GPS adds two spurs (892.27, 915.75 MHz) only while on, and is now held fully off by default; the earlier birdies are not the GPS (same with it on or off) |
+| **X1 power off** | 3 s button hold and `/api/poweroff` on the board (section below) | off (System OFF), and stays off with USB plugged in; a press of the button starts it again; current while off not measured |
 
 
 ## SX127x on a LilyGO T-Beam v1.2 (2026-11-07)
@@ -511,7 +512,8 @@ From the independent review (before any of this ran), fixed:
 
 Not yet done on the X1: an iPhone or iPad over USB, a sonde (the board is an
 863–928 MHz build), a known external carrier to measure the LO's accuracy,
-and the LEDs and the 5 s button hold (nobody was at the board).
+and the LEDs and the 5 s button hold (nobody was at the board). The
+button was first used for power off (below).
 
 ### GPS module and spurs (2026-11-07, afternoon, same board)
 
@@ -581,6 +583,29 @@ before the first flash (lwIP dropped DHCP requests from 0.0.0.0 without
 | HTTP | every endpoint; the page byte-exact from flash; valid JSON; Host or Origin of another site → 403; `usb_mode=1` → 409; bad values → 400; a request split across three segments |
 | Settings | survive a reload; 40 saves wrap the page and keep the latest; a page left by another firmware is ignored until the first save |
 | rtl_tcp | greeting; 1:1 pass-through; ppm retune; 240 kS/s resampled; 2.4 MS/s → `rate_too_high`; gain mapping; second client refused; a client that stops reading is dropped after 15 s and the rate resets |
+
+### Power off (2026-12-14, same board)
+
+The X1 now powers off. Hold the button 3 s until the red LED comes on,
+then let go; `/api/poweroff` does the same. Power off uses the nRF52840's
+System OFF, and a press of the button starts it again. The bootloader hold
+moved from 5 s to 10 s to make room (`docs/ARCHITECTURE.md` gives the
+sequence).
+
+| Check | Result |
+|---|---|
+| `/api/poweroff`, USB plugged in | the X1 left USB at once and stayed off: no USB device and no network for 20 s |
+| Press of the button while off | it booted and came back over USB |
+| 3 s hold | the red LED came on; on release the X1 powered off |
+| Press after that | it booted again |
+
+Not checked:
+- the current drawn while off;
+- whether plugging USB in wakes it;
+- whether the bootloader reacts to a button still held as it starts. The
+  presses above were short, and the X1 booted to the app each time.
+- the new reset reason ("button (woken from power off)") on the board: it
+  was added after these runs.
 
 ## Offline method
 

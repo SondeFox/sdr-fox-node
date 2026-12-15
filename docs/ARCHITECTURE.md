@@ -325,9 +325,9 @@ parser, IQ converters) and `settings_rules.c` unchanged in behaviour.
 - **rtl_tcp and web:** same behaviour as the ESP32 build: one client (a
   second is refused), greeting with 13 gains, 15 s stall drop, abortive
   close. The web server answers the subset `/`, `/api/status`, `/api/config`
-  (gain step, IQ scale, ppm trim, front end, GPS), `/api/log`, `/api/reboot`
-  and `/api/bootloader`, with the same Host/Origin checks (192.168.7.1 or
-  `sdrfox.local`). Settings are the ESP32's `node_settings_t` blob, checked by
+  (gain step, IQ scale, ppm trim, front end, GPS), `/api/log`, `/api/reboot`,
+  `/api/poweroff` and `/api/bootloader`, with the same Host/Origin checks
+  (192.168.7.1 or `sdrfox.local`). Settings are the ESP32's `node_settings_t` blob, checked by
   `settings_rules.c`; the link rule refuses `usb_mode=1` (409), since USB is
   the X1's only link. The X1's own fields (`x1_settings_t`: the GPS switch)
   travel in the same record, after the blob.
@@ -336,8 +336,21 @@ parser, IQ converters) and `settings_rules.c` unchanged in behaviour.
   `x1_settings_t`; a page of the earlier "SFX1" records still loads, and the
   next save rewrites it); the page is erased only when full. As on the W12, a save stalls the CPU (page erase ~85 ms)
   long enough to cost one FIFO loss and a new session.
+- **Power off:** a 3 s button hold (red LED on), released, or `/api/poweroff`.
+  Power off waits for the release because the wake-up is level-sensed: a
+  button still down would start the chip again at once. The firmware then
+  turns things off, signals before supplies:
+  1. It stops the radio, releases SPIM3 and disconnects the LR2021 pins.
+  2. It detaches USB.
+  3. It switches the GPS off as at boot, and the LEDs too.
+  4. It turns off the battery divider and the charge-status pull-up.
+  5. It drops `PIN_3V3_EN`, the radio rail.
+  6. It waits for the button to stay low for 50 ms, then enters System OFF
+     with only the button armed (SENSE high, pull-down).
+  A press resets the chip and the Adafruit bootloader starts the app as
+  usual (GPREGRET cleared first).
 - **Getting back in without touching it:** `/api/bootloader` (UF2 drive, or
-  serial DFU with `mode=serial`), the console's 1200-baud touch, and a 5 s
+  serial DFU with `mode=serial`), the console's 1200-baud touch, and a 10 s
   button hold all restart into the Adafruit bootloader (GPREGRET 0x57 /
   0x4E, as the Adafruit core's `enterUf2Dfu`/`enterSerialDfu`). Faults
   (HardFault, bus, usage, memory) and a main loop that stops for 4 s (a

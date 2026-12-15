@@ -6,7 +6,8 @@
 #include "hw.h"
 #include "log.h"
 
-#define HOLD_BOOT_MS 5000u
+#define HOLD_OFF_MS 3000u
+#define HOLD_BOOT_MS 10000u
 #define BAT_PERIOD_MS 10000u
 
 // Meshtastic's OCV_ARRAY for this board: 100 % ... 0 % in 10 % steps.
@@ -99,7 +100,7 @@ void indicators_init(void)
 void indicators_poll(bool usb_mounted, bool usb_suspended, bool client, bool radio_ok, uint32_t losses)
 {
     const uint32_t now = hw_ms();
-    // Button: hold 5 s, release -> UF2 bootloader.
+    // Button: hold 3 s, release -> power off; hold 10 s, release -> UF2 bootloader.
     const bool down = gpio_get(PIN_BUTTON);
     if (down && !s_pressed) {
         s_pressed = true;
@@ -109,12 +110,16 @@ void indicators_poll(bool usb_mounted, bool usb_suspended, bool client, bool rad
         if (now - s_press_ms >= HOLD_BOOT_MS) {
             log_printf("button: restart into the bootloader");
             app_request_restart(BOOT_MAGIC_UF2, 100);
+        } else if (now - s_press_ms >= HOLD_OFF_MS) {
+            log_printf("button: power off");
+            app_request_power_off(100);
         }
     }
-    if (s_pressed && now - s_press_ms >= HOLD_BOOT_MS) {
+    if (s_pressed && now - s_press_ms >= HOLD_OFF_MS) {
+        const bool boot = now - s_press_ms >= HOLD_BOOT_MS;
         gpio_set(PIN_LED_RED, true);
-        gpio_set(PIN_LED_GREEN, true);
-        gpio_set(PIN_LED_BLUE, true);
+        gpio_set(PIN_LED_GREEN, boot);
+        gpio_set(PIN_LED_BLUE, boot);
         return;
     }
     if (losses != s_losses_seen) {

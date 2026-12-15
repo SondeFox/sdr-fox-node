@@ -161,10 +161,14 @@ sondes come through weakly at best. The X1's GPS module is kept fully off
   `firmware-nrf52/build/sdr-fox-node-x1.uf2` onto it works as well.
 - **Update later without touching it:** *Firmware update mode* on the web page
   (`curl -X POST http://192.168.7.1/api/bootloader`) restarts into the UF2
-  bootloader, and so does a 5-second hold of the button (all LEDs on, then
+  bootloader, and so does a 10-second hold of the button (all LEDs on, then
   let go). The build also has a USB serial console (logs; a 1200-baud open
   enters serial DFU, so `make flash` works on a running node). After three
   crashes in a row the node stays in the bootloader by itself.
+- **Power off:** hold the button for 3 seconds until the red LED comes on,
+  then let go. The X1 detaches from USB and goes into the nRF52840's System
+  OFF with the radio, GPS and LEDs off. A press of the button starts it
+  again. `curl -X POST http://192.168.7.1/api/poweroff` does the same.
 - **Back to Meshtastic:** flash it again with the Meshtastic web flasher
   (flasher.meshtastic.org) or its UF2 for the X1; the bootloader is not
   touched.

@@ -504,6 +504,10 @@ static void handle(conn_t *c, char *method, char *path, char *hdrs, char *body)
         json_reply(c, 200, "{\"ok\":true}");
         log_printf("web: restart requested");
         app_request_restart(0, 300);
+    } else if (post && !strcmp(path, "/api/poweroff")) {
+        json_reply(c, 200, "{\"ok\":true}");
+        log_printf("web: power off requested");
+        app_request_power_off(300);
     } else if (post && !strcmp(path, "/api/bootloader")) {
         const bool serial = strstr(body, "mode=serial") != NULL;
         json_reply(c, 200, serial ? "{\"ok\":true,\"bootloader\":\"serial\"}" : "{\"ok\":true,\"bootloader\":\"uf2\"}");

@@ -32,6 +32,8 @@ static char s_instance[32];
 static uint8_t s_restart_magic;
 static bool s_restart_pending;
 static uint32_t s_restart_at;
+static bool s_off_pending;
+static uint32_t s_off_at;
 static app_stats_t s_stats;
 
 const char *app_instance_name(void) { return s_instance; }
@@ -49,6 +51,12 @@ void app_request_restart(uint8_t boot_magic, uint32_t delay_ms)
     s_restart_pending = true;
 }
 
+void app_request_power_off(uint32_t delay_ms)
+{
+    s_off_at = hw_ms() + delay_ms;
+    s_off_pending = true;
+}
+
 static void board_power(void)
 {
     gpio_out(PIN_3V3_EN, true);
@@ -56,6 +64,30 @@ static void board_power(void)
     gpio_out(PIN_DRV_EN, false);
     gpio_out(PIN_RTC_EN, false);
     gpio_in(PIN_BUZZER, GPIO_PIN_CNF_PULL_Pulldown);
+}
+
+// Everything off, signals before supplies, then System OFF until the button.
+static void __attribute__((noreturn)) board_power_off(void)
+{
+    radio_power_off();
+    usbnet_detach();
+    gps_init(); // receiver stopped, its pins low or disconnected, both supplies off
+    gpio_out(PIN_LED_RED, false);
+    gpio_out(PIN_LED_GREEN, false);
+    gpio_out(PIN_LED_BLUE, false);
+    gpio_out(PIN_BAT_ADC_EN, false); // the divider would drain the battery
+    gpio_off(PIN_CHRG_STA);          // its pull-up would draw current while charging
+    gpio_off(PIN_EXT_PWR);
+    gpio_out(PIN_3V3_EN, false);     // radio rail
+    // A button still held (or bouncing) would wake the chip at once.
+    uint32_t t0 = hw_ms();
+    while (hw_ms() - t0 < 50) {
+        hw_watchdog_feed();
+        if (gpio_get(PIN_BUTTON)) {
+            t0 = hw_ms();
+        }
+    }
+    hw_power_off(PIN_BUTTON);
 }
 
 static void stats_line(void)
@@ -153,6 +185,9 @@ int main(void)
         if (usbnet_bootloader_requested() && !s_restart_pending) {
             log_printf("console: 1200-baud touch, restart into serial DFU");
             app_request_restart(BOOT_MAGIC_SERIAL, 50);
+        }
+        if (s_off_pending && !s_restart_pending && (int32_t)(now - s_off_at) >= 0) {
+            board_power_off();
         }
         if (s_restart_pending && (int32_t)(now - s_restart_at) >= 0) {
             radio_stop();

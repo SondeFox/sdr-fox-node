@@ -89,6 +89,8 @@ static int g_restarts;
 static uint8_t g_restart_magic;
 void app_get_stats(app_stats_t *st) { memset(st, 0, sizeof(*st)); st->uptime_s = g_ms / 1000; }
 void app_request_restart(uint8_t m, uint32_t d) { (void)d; g_restart_magic = m; ++g_restarts; }
+static int g_power_offs;
+void app_request_power_off(uint32_t d) { (void)d; ++g_power_offs; }
 const char *app_instance_name(void) { return "SDR-FOX node 5544"; }
 void indicators_battery(battery_t *b) { memset(b, 0, sizeof(*b)); b->valid = true; b->mv = 3900; b->pct = 70; }
 uint8_t host_flash_page[4096];
@@ -476,6 +478,8 @@ static void test_http(void)
     c_free(&c);
     CHECK(http(&c, "POST", "/api/reboot", NULL, "", false) == 200);
     CHECK(g_restarts == 2 && g_restart_magic == 0);
+    CHECK(http(&c, "POST", "/api/poweroff", NULL, "", false) == 200);
+    CHECK(g_power_offs == 1 && g_restarts == 2);
     c_free(&c);
 
     // Settings survive a restart (store re-reads the page).

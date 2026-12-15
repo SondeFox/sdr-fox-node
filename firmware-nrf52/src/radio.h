@@ -50,6 +50,9 @@ void radio_init(void);
 // 1..13). Blocks for the set-up (~30 ms). Returns an lr20xx_err_t.
 int radio_start(uint32_t freq_hz, uint8_t gain_step);
 void radio_stop(void);
+// Before the radio rail goes off: stop, release SPIM3 and leave every LR2021
+// pin disconnected so nothing feeds the unpowered chip.
+void radio_power_off(void);
 // Live gain change, applied by the reader at its next wake.
 void radio_set_gain(uint8_t gain_step);
 // Main-loop housekeeping: restarts after a loss or a stall, rate and level.
