@@ -72,6 +72,9 @@ typedef struct {
     uint8_t tcxo_tune;
     uint32_t tcxo_ticks;
     uint16_t errors;     // GetErrors
+    uint16_t bad_cal_cell; // CalibFE fails on this 4 MHz cell (0 = none)
+    uint16_t cal_cells[4];
+    int n_cal;
 } mock_t;
 
 static void violate(mock_t *m, const char *why)
@@ -139,9 +142,18 @@ static void exec_cmd(mock_t *m, uint16_t op, const uint8_t *p, size_t n, uint8_t
         if (m->mode != M_STBY_RC) violate(m, "SetDioFunction outside standby RC");
         if (p[0] >= 5 && p[0] <= 11) m->dio_func[p[0]] = p[1];
         break;
-    case LR20XX_OP_CALIB_FE:
+    case LR20XX_OP_CALIB_FE: {
         if (m->fifo_mapped) m->calib_after_fifo_map = true;
+        const uint16_t cell = (uint16_t)((p[0] << 8) | p[1]);
+        if (m->n_cal < 4) m->cal_cells[m->n_cal++] = cell;
+        if (m->bad_cal_cell && cell == m->bad_cal_cell) {
+            // As an X1 did at 404 MHz with a sonde on it: fails, GetErrors 0x4000.
+            m->last_result = LR20XX_STAT1_CMD_FAIL;
+            m->errors |= 0x4000;
+            break;
+        }
         m->t_us += 10600; break;
+    }
     case LR20XX_OP_SET_RX_PATH:
         if (m->mode == M_RX) violate(m, "SetRxPath in RX (ROM 1.24 takes it in standby only)");
         break;
@@ -404,6 +416,44 @@ static void test_tcxo_session(void)
     CHECK(d.failed_op == LR20XX_OP_CALIBRATE);
 }
 
+static void test_calib_fe_fallback(void)
+{
+    static mock_t m;
+    lr20xx_t d;
+    lr20xx_raw_reader_t r;
+    lr20xx_raw_cfg_t c = x1_cfg();
+    // 404.0 MHz is on cell 101; the next-nearest is tried first, above on a
+    // tie: 408 MHz (cell 102).
+    mock_init(&m);
+    m.has_tcxo = true;
+    m.bad_cal_cell = 101;
+    lr20xx_hal_t h = hal_for(&m);
+    lr20xx_init(&d, &h);
+    c.freq_hz = 404000000u;
+    CHECK(lr20xx_raw_start(&d, &c, &r) == LR20XX_OK);
+    CHECK(m.n_cal == 2 && m.cal_cells[0] == 101 && m.cal_cells[1] == 102);
+    CHECK(d.cal_freq_hz == 408000000u);
+    CHECK(m.errors == 0);
+    CHECK(m.mode == M_RX && m.routed);
+    // 402.1 MHz: also cell 101, the nearer neighbour is 400 MHz (cell 100).
+    mock_init(&m);
+    m.has_tcxo = true;
+    m.bad_cal_cell = 101;
+    h = hal_for(&m);
+    lr20xx_init(&d, &h);
+    c.freq_hz = 402100000u;
+    CHECK(lr20xx_raw_start(&d, &c, &r) == LR20XX_OK);
+    CHECK(m.n_cal == 2 && m.cal_cells[1] == 100 && d.cal_freq_hz == 400000000u);
+    // A good cell calibrates once, at the frequency itself.
+    mock_init(&m);
+    m.has_tcxo = true;
+    h = hal_for(&m);
+    lr20xx_init(&d, &h);
+    c.freq_hz = 404000000u;
+    CHECK(lr20xx_raw_start(&d, &c, &r) == LR20XX_OK);
+    CHECK(m.n_cal == 1 && m.cal_cells[0] == 101 && d.cal_freq_hz == 404000000u);
+}
+
 static void test_rom_and_patch_gates(void)
 {
     static mock_t m;
@@ -535,6 +585,7 @@ int main(void)
         {"lr20xx_session_start", test_session_start},
         {"lr20xx_rom_gate_and_status_exceptions", test_rom_and_patch_gates},
         {"lr20xx_tcxo_session", test_tcxo_session},
+        {"lr20xx_calib_fe_fallback", test_calib_fe_fallback},
         {"lr20xx_drain_continuous", test_drain_continuous},
         {"lr20xx_drain_detects_overflow", test_drain_detects_overflow},
         {"lr20xx_unpacker_carry", test_unpacker_carry},
