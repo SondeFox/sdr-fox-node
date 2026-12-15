@@ -431,6 +431,33 @@ static const uint8_t ROUTE_CS16_TO_RX_FIFO[11] = {0xFF, 0x00, 0x00, 0x00, 0x00, 
 
 #define CALIBRATE_ALL 0x6F
 
+// CalibFE on the 4 MHz cell nearest f; if the chip rejects that cell, clear
+// the error and use the next-nearest cell, then the one after. On an X1
+// (ROM 1.24) CalibFE failed on the 404 MHz cell every time (GetErrors
+// 0x4000) while an RS41 transmitted at 404.000 MHz at about -7 dBFS, which
+// left it blind from 402 to 406 MHz; once the sonde stopped, the same cell
+// calibrated cleanly, so a strong signal on the cell is the likely cause.
+// Calibrated 4 MHz away it received that sonde at about 41-45 dB SNR.
+// cal_freq_hz records the frequency that was used.
+static int calib_fe_with_fallback(lr20xx_t *d, uint32_t hz)
+{
+    int err = lr20xx_calib_fe(d, hz);
+    if (err != LR20XX_ERR_STATUS) {
+        return err;
+    }
+    const uint32_t step = 4000000u;
+    const uint32_t cell = (hz + step / 2) / step * step;
+    const uint32_t near = hz < cell ? cell - step : cell + step;
+    const uint32_t far = hz < cell ? cell + step : cell - step;
+    lr20xx_clear_errors(d);
+    err = lr20xx_calib_fe(d, near);
+    if (err == LR20XX_ERR_STATUS) {
+        lr20xx_clear_errors(d);
+        err = lr20xx_calib_fe(d, far);
+    }
+    return err;
+}
+
 int lr20xx_raw_start(lr20xx_t *d, const lr20xx_raw_cfg_t *cfg, lr20xx_raw_reader_t *r)
 {
     int err;
@@ -501,7 +528,7 @@ int lr20xx_raw_start(lr20xx_t *d, const lr20xx_raw_cfg_t *cfg, lr20xx_raw_reader
                                     dio == 5 ? LR20XX_DIO_PULL_UP : LR20XX_DIO_PULL_AUTO));
     }
     TRY(lr20xx_set_packet_type(d, LR20XX_PACKET_TYPE_LORA));
-    TRY(lr20xx_calib_fe(d, cfg->freq_hz));
+    TRY(calib_fe_with_fallback(d, cfg->freq_hz));
     TRY(lr20xx_set_rf_frequency(d, cfg->freq_hz));
     TRY(lr20xx_set_rx_path(d, cfg->freq_hz > 1500000000u, 0));
     TRY(lr20xx_set_lora_mod(d, 7, cfg->bw_code, 1, 0));
