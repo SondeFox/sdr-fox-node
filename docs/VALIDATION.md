@@ -598,14 +598,13 @@ sequence).
 | Press of the button while off | it booted and came back over USB |
 | 3 s hold | the red LED came on; on release the X1 powered off |
 | Press after that | it booted again |
+| Reset reason after a wake-up | `/api/status` reports "button (woken from power off)" (POWER RESETREAS OFF); the build before that change reported "other" |
 
 Not checked:
 - the current drawn while off;
 - whether plugging USB in wakes it;
 - whether the bootloader reacts to a button still held as it starts. The
   presses above were short, and the X1 booted to the app each time.
-- the new reset reason ("button (woken from power off)") on the board: it
-  was added after these runs.
 
 ## Offline method
 
