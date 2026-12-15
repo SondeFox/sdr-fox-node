@@ -11,7 +11,7 @@ What has been checked, how, and what has not.
 | AFC pulls in crystal error | same, with injected LO error | pass to ±6 kHz (DFM) |
 | rtl_tcp server + real-time pacing | `foxsim serve` + `tools/rtltcp_probe.py` over TCP, decoded by `sonde_replay` | 30 CRC-valid DFM records from 8 s, 4.00 Mbit/s, no stalls |
 | Firmware compiles and links | ESP-IDF 5.5.5 (pioarduino 55.03.311): esp32 (T3, T-Beam), esp32s3 (W12, W16), linked with ninja in the PlatformIO-generated build tree (`pio run`'s own link step failed on the development machine); Heltec V2 not built | no warnings |
-| LR20xx command layer + raw session | `host/tests/test_lr20xx.c`: mock chip that enforces the documented rules | 6/6 pass (TCXO session added, with the start time in the 32 MHz units measured on the X1; the drain split into plan/done gives identical frame and flag counts) |
+| LR20xx command layer + raw session | `host/tests/test_lr20xx.c`: mock chip that enforces the documented rules | 7/7 pass (CalibFE fallback added: a cell the chip rejects falls back to the next-nearest; TCXO session added, with the start time in the 32 MHz units measured on the X1; the drain split into plan/done gives identical frame and flag counts) |
 | **LR2021 raw IQ on hardware** | Meshnology W12, ROM 1.24 (section below) | **60 s continuous, 0 losses** |
 | **SX127x firmware on hardware** | LilyGO T-Beam v1.2 (AXP2101, 433 MHz SX1276-family, RegVersion 0x12), section below | **runs**: rtl_tcp over its Wi-Fi at 250 kS/s, 0.7% blocks dropped over 3 min, no stalls |
 | Real SX1276 DIO2 behaviour | same board: edge rate, RSSI and duty on noise and on the chip's own 416 MHz crystal harmonic | 12.4k edges/s on noise (RxBw 12.5 kHz), RSSI floor −110 dBm; the slicer is **not 50/50 on noise**, which drove the AFC to its limit until it was gated on SNR |
@@ -46,6 +46,7 @@ What has been checked, how, and what has not.
 | X1 network side on a desktop | `make -C firmware-nrf52/host_test test`: the firmware's DHCP, HTTP, rtl_tcp, IQ engine, settings store and log on real lwIP, AddressSanitizer + UBSan (section below) | pass |
 | **LR2021 raw IQ on the Seeed MeshTracker X1** | nRF52840, ROM 1.24, TCXO, over USB from macOS (section below) | **60 s rtl_tcp at 250 kS/s, 0 FIFO losses, 0 stalls**; retuning exact, not mirrored |
 | X1 GPS module and spurs | spur sweeps and on/off A/B over rtl_tcp (section below) | the GPS adds two spurs (892.27, 915.75 MHz) only while on, and is now held fully off by default; the earlier birdies are not the GPS (same with it on or off) |
+| **X1 in the radiosonde band (404 MHz)** | bench RS41 over rtl_tcp at 250 kS/s (section below) | while the sonde transmitted, CalibFE failed every time on the 404 MHz cell (402-406 MHz), so no samples there until the **fallback to a neighbouring cell**; then the sonde at 404.0004 MHz, **41-45 dB** SNR in ±6 kHz, about 0.7 s of every second; not yet decoded on the X1 |
 | **X1 power off** | 3 s button hold and `/api/poweroff` on the board (section below) | off (System OFF), and stays off with USB plugged in; a press of the button starts it again; current while off not measured |
 
 
@@ -583,6 +584,42 @@ before the first flash (lwIP dropped DHCP requests from 0.0.0.0 without
 | HTTP | every endpoint; the page byte-exact from flash; valid JSON; Host or Origin of another site → 403; `usb_mode=1` → 409; bad values → 400; a request split across three segments |
 | Settings | survive a reload; 40 saves wrap the page and keep the latest; a page left by another firmware is ignored until the first save |
 | rtl_tcp | greeting; 1:1 pass-through; ppm retune; 240 kS/s resampled; 2.4 MS/s → `rate_too_high`; gain mapping; second client refused; a client that stops reading is dropped after 15 s and the rate resets |
+
+### Radiosonde band: CalibFE fails on the 404 MHz cell (2026-12-14, same board)
+
+The first X1 test in the sonde band, with an RS41 on the bench at
+404.000 MHz.
+
+- **What happened.** A sweep from 400 MHz in 200 kHz steps ran cleanly up to
+  401.9 MHz. At 402.1 MHz the stream stopped. From then on every session
+  between 402 and 406 MHz failed at CalibFE (opcode 0x0123): status 07 21,
+  GetErrors 0x4000. Each time the node retried after 100 ms and then every
+  5 s, with no samples in between. CalibFE takes the nearest 4 MHz cell,
+  and all of those frequencies round to cell 101 (404 MHz). Cell 100
+  (400 MHz) calibrated every time. Bit 0x4000 is not named in the sources
+  here.
+- **Fix.** `lr20xx_raw_start` now falls back when CalibFE is rejected. It
+  clears the error and calibrates on the next-nearest cell, then on the one
+  beyond it. On a tie, the cell above is tried first. `cal_freq_hz` records
+  the cell that was used. A cell that calibrates is unaffected, so
+  sessions on other boards and frequencies are unchanged.
+  `host/tests/test_lr20xx.c` covers it, with a mock chip that rejects one
+  cell.
+- **Result.** The node was tuned 50 kHz above the sonde, which put the
+  calibration on the 408 MHz cell. The setup showed GetErrors 0x0000. The
+  sonde sat at 404.0004 MHz, about 5 kHz wide at −10 dB. It keyed for about
+  0.7 s of every second, at 41-45 dB SNR in ±6 kHz and about −7 dBFS, with
+  AGC on.
+- **The likely cause: a strong signal on the cell.** About 15 minutes later
+  the sonde was no longer transmitting: a 400-406 MHz sweep showed only the
+  board's 400.002 MHz line. From then on the 404 MHz cell calibrated
+  cleanly at 402.35, 404.05 MHz and across the sweep. So the chip is not
+  bad on that cell. CalibFE most likely fails when a strong carrier sits on
+  the calibration frequency. That fits: the W16 received the same sonde at
+  404 MHz without this. It has not been confirmed with the sonde back on.
+- **Not done.** The sonde has not been decoded from the X1's samples. Image
+  rejection when calibrated 4 MHz away has not been measured. The theory
+  above has not been confirmed by turning the sonde on and off.
 
 ### Power off (2026-12-14, same board)
 
