@@ -103,6 +103,7 @@ const char *hw_reset_reason(void)
     if (r & POWER_RESETREAS_DOG_Msk) return "hardware watchdog";
     if (r & POWER_RESETREAS_SREQ_Msk) return "software restart";
     if (r & POWER_RESETREAS_RESETPIN_Msk) return "reset pin";
+    if (r & POWER_RESETREAS_OFF_Msk) return "button (woken from power off)";
     if (r & POWER_RESETREAS_VBUS_Msk) return "USB power";
     if (r == 0) return "power on";
     return "other";
@@ -397,6 +398,24 @@ void hw_restart(uint8_t boot_magic)
     NRF_POWER->GPREGRET = boot_magic;
     __DSB();
     NVIC_SystemReset();
+    for (;;) {
+    }
+}
+
+void hw_power_off(uint32_t wake_pin)
+{
+    __disable_irq();
+    NRF_POWER->GPREGRET = 0; // the bootloader starts the app as usual on wake-up
+    gpio_port(wake_pin)->PIN_CNF[wake_pin & 31] =
+        (GPIO_PIN_CNF_DIR_Input << GPIO_PIN_CNF_DIR_Pos) |
+        (GPIO_PIN_CNF_INPUT_Connect << GPIO_PIN_CNF_INPUT_Pos) |
+        (GPIO_PIN_CNF_PULL_Pulldown << GPIO_PIN_CNF_PULL_Pos) |
+        (GPIO_PIN_CNF_SENSE_High << GPIO_PIN_CNF_SENSE_Pos);
+    NRF_P0->LATCH = 0xFFFFFFFFu; // write-1-to-clear
+    NRF_P1->LATCH = 0xFFFFFFFFu;
+    __DSB();
+    NRF_POWER->SYSTEMOFF = POWER_SYSTEMOFF_SYSTEMOFF_Enter;
+    __DSB();
     for (;;) {
     }
 }

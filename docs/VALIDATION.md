@@ -47,6 +47,7 @@ What has been checked, how, and what has not.
 | **LR2021 raw IQ on the Seeed MeshTracker X1** | nRF52840, ROM 1.24, TCXO, over USB from macOS (section below) | **60 s rtl_tcp at 250 kS/s, 0 FIFO losses, 0 stalls**; retuning exact, not mirrored |
 | X1 GPS module and spurs | spur sweeps and on/off A/B over rtl_tcp (section below) | the GPS adds two spurs (892.27, 915.75 MHz) only while on, and is now held fully off by default; the earlier birdies are not the GPS (same with it on or off) |
 | **X1 in the radiosonde band (404 MHz)** | bench RS41 over rtl_tcp at 250 kS/s (section below) | while the sonde transmitted, CalibFE failed every time on the 404 MHz cell (402-406 MHz), so no samples there until the **fallback to a neighbouring cell**; then the sonde at 404.0004 MHz, **41-45 dB** SNR in ±6 kHz, about 0.7 s of every second; not yet decoded on the X1 |
+| **X1 power off** | 3 s button hold and `/api/poweroff` on the board (section below) | off (System OFF), and stays off with USB plugged in; a press of the button starts it again; current while off not measured |
 
 
 ## SX127x on a LilyGO T-Beam v1.2 (2026-11-07)
@@ -512,7 +513,8 @@ From the independent review (before any of this ran), fixed:
 
 Not yet done on the X1: an iPhone or iPad over USB, a sonde (the board is an
 863–928 MHz build), a known external carrier to measure the LO's accuracy,
-and the LEDs and the 5 s button hold (nobody was at the board).
+and the LEDs and the 5 s button hold (nobody was at the board). The
+button was first used for power off (below).
 
 ### GPS module and spurs (2026-11-07, afternoon, same board)
 
@@ -618,6 +620,28 @@ The first X1 test in the sonde band, with an RS41 on the bench at
 - **Not done.** The sonde has not been decoded from the X1's samples. Image
   rejection when calibrated 4 MHz away has not been measured. The theory
   above has not been confirmed by turning the sonde on and off.
+
+### Power off (2026-12-14, same board)
+
+The X1 now powers off. Hold the button 3 s until the red LED comes on,
+then let go; `/api/poweroff` does the same. Power off uses the nRF52840's
+System OFF, and a press of the button starts it again. The bootloader hold
+moved from 5 s to 10 s to make room (`docs/ARCHITECTURE.md` gives the
+sequence).
+
+| Check | Result |
+|---|---|
+| `/api/poweroff`, USB plugged in | the X1 left USB at once and stayed off: no USB device and no network for 20 s |
+| Press of the button while off | it booted and came back over USB |
+| 3 s hold | the red LED came on; on release the X1 powered off |
+| Press after that | it booted again |
+| Reset reason after a wake-up | `/api/status` reports "button (woken from power off)" (POWER RESETREAS OFF); the build before that change reported "other" |
+
+Not checked:
+- the current drawn while off;
+- whether plugging USB in wakes it;
+- whether the bootloader reacts to a button still held as it starts. The
+  presses above were short, and the X1 booted to the app each time.
 
 ## Offline method
 

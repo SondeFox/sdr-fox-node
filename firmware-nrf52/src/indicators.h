@@ -5,7 +5,8 @@
 //   green  rtl_tcp client streaming
 //   red    radio problem (no chip, not ROM 1.24, TCXO); a short flash on each
 //          FIFO loss
-//   button hold 5 s: all LEDs on; release: restart into the UF2 bootloader
+//   button hold 3 s: red LED on; release: power off (a press starts it again)
+//   button hold 10 s: all LEDs on; release: restart into the UF2 bootloader
 #pragma once
 
 #include <stdbool.h>

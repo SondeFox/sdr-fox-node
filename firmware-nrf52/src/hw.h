@@ -59,6 +59,12 @@ void hw_watchdog_feed(void);
 // the bootloader run normally, or enter its UF2/serial update mode.
 void hw_restart(uint8_t boot_magic) __attribute__((noreturn));
 
+// System OFF (a few uA; RAM is lost). `wake_pin` going high (an active-high
+// button with pull-down) resets the chip, which then boots normally. The
+// pin must be low by now: the wake-up is level-sensed, so a pin still high
+// would start the chip again at once.
+void hw_power_off(uint32_t wake_pin) __attribute__((noreturn));
+
 // Why this boot happened, from RESETREAS and the fault record.
 typedef struct {
     uint32_t resetreas;   // NRF_POWER->RESETREAS at boot (then cleared)
